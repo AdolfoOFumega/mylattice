@@ -152,6 +152,8 @@ class LatticeSpec:
             nominal = {k: entry[k] for k in ("a", "b") if k in entry}
             lattice_type = entry["lattice_type"]
         lattice_type = spec.get("type", spec.get("lattice_type", lattice_type))
+        if lattice_type is None and "tie" in spec:
+            lattice_type = "triangular"                # superstructures default to the hexagonal case
         if lattice_type not in ANGLE_PERIODS:
             raise ValueError(f"{name}: unsupported lattice type {lattice_type!r} "
                              f"(supported: {', '.join(ANGLE_PERIODS)})")
@@ -167,8 +169,6 @@ class LatticeSpec:
                 tie.setdefault("angle", entry["angle"])
             tie["scale"] = float(tie.get("scale", 1.0))
             tie["angle"] = float(tie.get("angle", 0.0))
-            if lattice_type is None:
-                lattice_type = "triangular"
         if "a" not in spec and tie is None:
             raise ValueError(f"{name}: missing prior `a`")
         a = Prior.parse(spec.get("a", {"fixed": 1.0}), nominal.get("a"), f"{name}.a")

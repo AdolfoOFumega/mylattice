@@ -169,3 +169,23 @@ def export_script(fit, path, grid, source=""):
               f"#   scan drift (e1, e2) = {np.round(fit['drift'], 5).tolist()}  [r_sample = M r_image]"]
     with open(path, "w") as f:
         f.write("\n".join(lines) + "\n")
+
+
+def save_arrays(refiner, variables, path):
+    """Images, spectra and peak lists of a fit (for figures and Veusz data files)."""
+    with torch.no_grad():
+        sim = refiner.simulate(variables)
+        alpha, beta = refiner.contrast(sim)
+        model = (alpha * sim + beta).numpy()
+        power_sim = refiner._power((sim / sim.std())[None])[0]
+        scale = refiner.power_exp_raw[refiner.mask].mean() / power_sim[refiner.mask].mean()
+        model_power = (scale * torch.exp(2 * variables.gain()) * power_sim + refiner.background).numpy()
+    pred = predicted_peaks(refiner, variables)
+    exp_peaks = experimental_peaks(refiner)
+    fx = refiner.pre.fft
+    np.savez_compressed(path, experiment=refiner.exp.numpy(), model=model, residual=refiner.exp.numpy() - model,
+                        x=refiner.grid.coords().numpy(), kx=fx.kx, ky=fx.ky,
+                        log_power_experiment=np.log(refiner.power_exp_raw.numpy()),
+                        log_power_model=np.log(model_power),
+                        pred_q=pred["q"], pred_amplitude=pred["amplitude"], pred_order=pred["order"],
+                        pred_mask=pred["mask"], exp_q=exp_peaks["q"], exp_ratio=exp_peaks["ratio"])

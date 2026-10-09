@@ -9,7 +9,7 @@ import torch
 from .config import load_config
 from .generator import SyntheticGenerator
 from .io import experiment_image, to_grid
-from .reconstruct import comparison_figure, export_script, image_metrics
+from .reconstruct import comparison_figure, export_script, image_metrics, save_arrays
 from .refine import FitVariables, Refiner
 
 
@@ -173,6 +173,7 @@ def run_inference(args, use_network=True, log=print):
     comparison_figure(refiner, variables, os.path.join(args.out, "comparison.png"),
                       title=f"refined from the {source}" if not args.no_refine else source)
     export_script(fit, os.path.join(args.out, "reconstruct_main.py"), gen.grid, source=image.meta.get("path", ""))
+    save_arrays(refiner, variables, os.path.join(args.out, "arrays.npz"))
     log(f"  final:   real-space corr {after['real_space_corr']:.3f}, log-FFT corr {after['log_fft_corr']:.3f}, "
         f"peaks {after['peaks']}")
     log("fit: " + json.dumps({k: (round(v, 4) if isinstance(v, float) else v) for k, v in derived.items()}))

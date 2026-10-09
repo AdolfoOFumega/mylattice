@@ -1,0 +1,74 @@
+# Sanity benchmark: two triangular lattices (paper Fig. 1: 6 A and 5 A, 15 degrees), orders 1-3.
+# Fully synthetic and fast to train (small network, 128 px): the network should recover
+# lattice constants to ~0.2 % and the twist to a few hundredths of a degree.
+name: fig1_bilayer_o3
+seed: 1
+device: auto
+
+system:
+  order: 3
+  reference: I
+  lattices:
+    - name: I
+      type: triangular
+      a: {log_uniform: [5.0, 7.0]}
+      angle: {uniform: [0.0, 60.0]}
+      amplitude: {fixed: 1.0}
+    - name: II
+      type: triangular
+      a: {log_uniform: [4.2, 5.8]}
+      angle: {relative_to: I, uniform: [-30.0, 30.0]}
+      amplitude: {log_uniform: [0.2, 5.0]}
+  coefficients:
+    s: {2: {log_uniform: [0.01, 3.0]}, 3: {log_uniform: [0.01, 3.0]}}
+    c: {2: {log_uniform: [0.02, 10.0]}, 3: {log_uniform: [0.02, 10.0]}}
+  transfer: {kappa: 1.087, z: {uniform: [0.0, 4.0]}, blur_sigma: {fixed: 0.0}}
+
+image:
+  pixels: 128
+  pixel_size: 0.6
+  fast_axis: x
+  bandlimit: true
+  fft: {window: circular, alpha: 0.3, pad: 2, kmin: 0.10, kmax: 4.5}
+
+artifacts:
+  strength_ramp: {start: 0.3, steps: 4000}
+  drift: {max: 0.03}
+  white_noise: {std: [0.02, 0.4], lowpass_px: [0.0, 1.0]}
+  pink_noise: {prob: 0.5, std: [0.01, 0.3], exponent: [1.0, 2.0]}
+  line_jitter: {prob: 0.5, std_px: [0.0, 0.4], ar: [0.0, 0.9]}
+  line_offsets: {prob: 0.7, std: [0.0, 0.3], ar: [0.0, 0.9]}
+  adsorbates: {prob: 0.3, count: [0, 4], radius: [1.5, 5.0], height: [-2.0, 4.0], smear: [1.0, 3.0]}
+  plane: {slope: [0.0, 2.0], bow: [0.0, 0.5]}
+
+model: {preset: small, dropout: 0.05}
+
+train:
+  steps: 20000
+  batch_size: 256
+  lr: 1.0e-3
+  min_lr: 1.0e-5
+  weight_decay: 0.05
+  warmup_steps: 1000
+  grad_clip: 1.0
+  amp: bf16
+  ema_decay: 0.999
+  loss: {beta: 0.5, mse_warmup_steps: 1500, aux_weight: 0.1}
+  val: {n: 4096, every: 1000, seed: 12345}
+  checkpoint_every: 2000
+  log_every: 200
+
+storage:
+  root: ${MYLATTICE_ML_ROOT}
+  max_gb: 20
+  max_files: 2000
+
+reference_fit:
+  lattices:
+    I: {a: 6.0, angle: 0.0, amplitude: 1.0}
+    II: {a: 5.0, angle: 15.0, amplitude: 1.0}
+  s: [1.0, 0.5, 0.25]
+  c: [0.0, 1.0, 1.0]
+  z: 1.0
+
+output: runs/fig1_bilayer_o3

@@ -1,0 +1,427 @@
+"""Parameter space of a targeted inference: priors, sampling, target codec, derived quantities.
+
+Physical parameters of a batch (all float64 tensors):
+    a, b, alpha, A : (B, L)   lattice constants (b = a except rectangular), alpha in degrees, amplitudes
+    s, c           : (B, N)   self/cross factors of orders 1..N (s[:, 0] = 1, c[:, 0] = 0: gauge)
+    z, blur        : (B,)     vacuum-decay distance and spectral Gaussian blur (Angstrom)
+    frac           : (B, L, 2) translations (fractional coordinates; nuisance)
+    drift          : (B, 2)   traceless-symmetric strain (e1, e2) of the scan: r_sample = M r_image
+
+Network targets:
+    scalars  z-scored log (log-uniform priors) or linear values of the free scalar parameters
+    angles   psi = 2 pi theta / period of: the global angle of the reference lattice, the angle of
+             every other lattice relative to it (period gcd(p_l, p_ref)) and, when p_l > gcd, the
+             global angle of that lattice (period p_l) to select the branch
+    aux      drift (e1, e2) scaled by its prior bound
+"""
+import math
+
+import numpy as np
+import torch
+
+from .config import ANGLE_PERIODS
+from ..spectral import reciprocal_indices
+from .geometry import lattice_reciprocal
+
+
+def _gcd_period(p1, p2):
+    return float(math.gcd(int(round(p1)), int(round(p2))))
+
+
+class ParameterSpace:
+    """Priors and target encoding of one SystemSpec (see module docstring)."""
+
+    def __init__(self, system, drift_max=0.0):
+        self.system = system
+        self.drift_max = float(drift_max)
+        self.L = len(system.lattices)
+        self.N = system.order
+        ref = system.reference_index
+        self.ref = ref
+
+        # free scalar parameters: (name, prior, kind, index)
+        self.scalars = []
+        for l, lattice in enumerate(system.lattices):
+            if not lattice.a.is_fixed:
+                self.scalars.append((f"a.{lattice.name}", lattice.a, "a", l))
+            if lattice.b is not None and not lattice.b.is_fixed:
+                self.scalars.append((f"b.{lattice.name}", lattice.b, "b", l))
+            if l != ref and not lattice.amplitude.is_fixed:
+                self.scalars.append((f"A.{lattice.name}", lattice.amplitude, "A", l))
+        for n in range(2, self.N + 1):
+            if not system.s[n].is_fixed:
+                self.scalars.append((f"s{n}", system.s[n], "s", n))
+            if not system.c[n].is_fixed:
+                self.scalars.append((f"c{n}", system.c[n], "c", n))
+        if not system.z.is_fixed:
+            self.scalars.append(("z", system.z, "z", 0))
+        if not system.blur.is_fixed:
+            self.scalars.append(("blur", system.blur, "blur", 0))
+
+        # angle targets: (name, period, kind, lattice index)
+        reference = system.lattices[ref]
+        self.angles = []
+        if not reference.angle.is_fixed:
+            self.angles.append((f"theta.{reference.name}", reference.period, "global", ref))
+        for l, lattice in enumerate(system.lattices):
+            if l == ref or lattice.angle.is_fixed:
+                continue
+            g = _gcd_period(lattice.period, reference.period)
+            self.angles.append((f"dtheta.{lattice.name}", g, "relative", l))
+            if lattice.period > g:
+                self.angles.append((f"theta.{lattice.name}", lattice.period, "branch", l))
+
+        self.aux = ["drift.e1", "drift.e2"] if self.drift_max > 0 else []
+        self.first_indices = [reciprocal_indices(lat.template()) for lat in system.lattices]
+        moments = [prior.transformed_moments() for _, prior, _, _ in self.scalars]
+        self.scalar_mean = torch.tensor([m for m, _ in moments], dtype=torch.float64)
+        self.scalar_std = torch.tensor([s for _, s in moments], dtype=torch.float64)
+
+    # --- sizes and names ---
+
+    @property
+    def n_scalar(self):
+        return len(self.scalars)
+
+    @property
+    def n_angle(self):
+        return len(self.angles)
+
+    @property
+    def n_aux(self):
+        return len(self.aux)
+
+    @property
+    def scalar_names(self):
+        return [name for name, _, _, _ in self.scalars]
+
+    @property
+    def angle_names(self):
+        return [name for name, _, _, _ in self.angles]
+
+    # --- sampling ---
+
+    def _sample_prior(self, prior, n, gen):
+        u = torch.rand(n, generator=gen, dtype=torch.float64, device=gen.device)
+        if prior.is_fixed:
+            return torch.full((n,), prior.value, dtype=torch.float64, device=gen.device)
+        if prior.is_log:
+            return torch.exp(math.log(prior.low) + u * (math.log(prior.high) - math.log(prior.low)))
+        return prior.low + u * (prior.high - prior.low)
+
+    def sample(self, n, gen):
+        """Draw n parameter sets from the priors (tensors on the device of the generator)."""
+        system = self.system
+        L, N, dev = self.L, self.N, gen.device
+        a = torch.stack([self._sample_prior(lat.a, n, gen) for lat in system.lattices], dim=1)
+        b = torch.stack([self._sample_prior(lat.b, n, gen) if lat.b is not None else a[:, l]
+                         for l, lat in enumerate(system.lattices)], dim=1)
+        A = torch.stack([self._sample_prior(lat.amplitude, n, gen) for lat in system.lattices], dim=1)
+        alpha_ref = self._sample_prior(system.lattices[self.ref].angle, n, gen)
+        alpha = torch.stack([alpha_ref if l == self.ref else alpha_ref + self._sample_prior(lat.angle, n, gen)
+                             for l, lat in enumerate(system.lattices)], dim=1)
+        s = torch.ones(n, N, dtype=torch.float64, device=dev)
+        c = torch.zeros(n, N, dtype=torch.float64, device=dev)
+        for k in range(2, N + 1):
+            s[:, k - 1] = self._sample_prior(system.s[k], n, gen)
+            c[:, k - 1] = self._sample_prior(system.c[k], n, gen)
+        params = {"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c,
+                  "z": self._sample_prior(system.z, n, gen),
+                  "blur": self._sample_prior(system.blur, n, gen),
+                  "frac": torch.rand(n, L, 2, generator=gen, dtype=torch.float64, device=dev)}
+        if self.drift_max > 0:
+            r = self.drift_max * torch.sqrt(torch.rand(n, generator=gen, dtype=torch.float64, device=dev))
+            phi = 2 * math.pi * torch.rand(n, generator=gen, dtype=torch.float64, device=dev)
+            params["drift"] = torch.stack([r * torch.cos(phi), r * torch.sin(phi)], dim=1)
+        else:
+            params["drift"] = torch.zeros(n, 2, dtype=torch.float64, device=dev)
+        return self.canonicalize(params)
+
+    def canonicalize(self, params):
+        """Rectangular lattices: a <= b (swap and rotate by 90 degrees otherwise)."""
+        params = dict(params)
+        for l, lattice in enumerate(self.system.lattices):
+            if lattice.lattice_type != "rectangular":
+                continue
+            swap = params["a"][:, l] > params["b"][:, l]
+            if torch.any(swap):
+                a, b, alpha = params["a"].clone(), params["b"].clone(), params["alpha"].clone()
+                a[swap, l], b[swap, l] = params["b"][swap, l], params["a"][swap, l]
+                alpha[swap, l] = alpha[swap, l] + 90.0
+                params.update(a=a, b=b, alpha=alpha)
+        return params
+
+    # --- forward model inputs ---
+
+    @staticmethod
+    def warp_matrix(drift):
+        """M = [[1 + e1, e2], [e2, 1 - e1]] (B, 2, 2)."""
+        e1, e2 = drift[:, 0], drift[:, 1]
+        one = torch.ones_like(e1)
+        return torch.stack([torch.stack([one + e1, e2], dim=-1), torch.stack([e2, one - e1], dim=-1)], dim=-2)
+
+    def to_forward(self, params, spectrum):
+        """Inputs of TorchSpectrum.forward from physical parameters."""
+        recip = spectrum.reciprocal(params["a"], params["b"], params["alpha"])
+        out = {"recip": recip, "amps": params["A"], "s": params["s"], "c": params["c"], "frac": params["frac"],
+               "z": params["z"], "warp": self.warp_matrix(params["drift"])}
+        if bool(torch.any(params["blur"] != 0)):
+            out["sigma"] = params["blur"]
+        return out
+
+    # --- targets ---
+
+    def _scalar_values(self, params):
+        cols = []
+        for _, prior, kind, index in self.scalars:
+            if kind in ("a", "b", "A"):
+                value = params[kind][:, index]
+            elif kind in ("s", "c"):
+                value = params[kind][:, index - 1]
+            else:
+                value = params[kind]
+            cols.append(torch.log(value) if prior.is_log else value)
+        if not cols:
+            return torch.zeros(params["a"].shape[0], 0, dtype=torch.float64, device=params["a"].device)
+        return torch.stack(cols, dim=1)
+
+    def _angle_values(self, params):
+        """Target angles in degrees, each wrapped to [0, period)."""
+        alpha = params["alpha"]
+        cols = []
+        for _, period, kind, l in self.angles:
+            if kind == "relative":
+                theta = alpha[:, l] - alpha[:, self.ref]
+            else:
+                theta = alpha[:, l]
+            cols.append(torch.remainder(theta, period))
+        if not cols:
+            return torch.zeros(alpha.shape[0], 0, dtype=torch.float64, device=alpha.device)
+        return torch.stack(cols, dim=1)
+
+    def angle_periods(self, device=None):
+        return torch.tensor([p for _, p, _, _ in self.angles], dtype=torch.float64, device=device)
+
+    def encode(self, params):
+        """Network targets: z-scored scalars (B, S), angles psi in [0, 2 pi) (B, A), aux (B, X)."""
+        dev = params["a"].device
+        scalar = (self._scalar_values(params) - self.scalar_mean.to(dev)) / self.scalar_std.to(dev)
+        psi = 2 * math.pi * self._angle_values(params) / self.angle_periods(dev)
+        aux = params["drift"] / self.drift_max if self.drift_max > 0 else params["drift"][:, :0]
+        return {"scalar": scalar, "angle": psi, "aux": aux}
+
+    # --- decoding network outputs ---
+
+    def decode(self, mu, logvar, angle_vec, angle_kappa, aux_mu=None):
+        """
+        Physical point estimates and uncertainties from network outputs.
+
+        Returns a dict with 'params' (physical parameter batch at the predicted means,
+        translations zero), 'scalar' {name: (value, std_transformed, low68, high68)} arrays,
+        'angle' {name: (degrees, std_degrees)}, 'aux' {name: value}.
+        """
+        mu = mu.detach().to(torch.float64).cpu()
+        logvar = logvar.detach().to(torch.float64).cpu()
+        mean, std = self.scalar_mean, self.scalar_std
+        t_mu = mu * std + mean
+        t_sd = torch.exp(0.5 * logvar) * std
+        scalars = {}
+        for j, (name, prior, _, _) in enumerate(self.scalars):
+            if prior.is_log:
+                value = torch.exp(t_mu[:, j])
+                low, high = torch.exp(t_mu[:, j] - t_sd[:, j]), torch.exp(t_mu[:, j] + t_sd[:, j])
+            else:
+                value = t_mu[:, j]
+                low, high = value - t_sd[:, j], value + t_sd[:, j]
+            scalars[name] = (value, t_sd[:, j], low, high)
+
+        vec = angle_vec.detach().to(torch.float64).cpu()
+        kappa = angle_kappa.detach().to(torch.float64).cpu()
+        angles = {}
+        periods = self.angle_periods()
+        for j, (name, period, _, _) in enumerate(self.angles):
+            psi = torch.atan2(vec[:, j, 1], vec[:, j, 0])
+            degrees = torch.remainder(psi * period / (2 * math.pi), period)
+            angles[name] = (degrees, periods[j] / (2 * math.pi) / torch.sqrt(kappa[:, j].clamp_min(1e-6)))
+
+        aux = {}
+        if aux_mu is not None and self.n_aux:
+            values = aux_mu.detach().to(torch.float64).cpu() * self.drift_max
+            aux = {name: values[:, j] for j, name in enumerate(self.aux)}
+        return {"params": self.assemble(scalars, angles, aux), "scalar": scalars, "angle": angles, "aux": aux}
+
+    def assemble(self, scalars, angles, aux=None):
+        """Physical parameter batch from decoded scalar values and angles (degrees)."""
+        system = self.system
+        n = None
+        for value in list(scalars.values()) + list(angles.values()):
+            n = value[0].shape[0]
+            break
+        n = n or 1
+        L, N = self.L, self.N
+
+        def get_scalar(name, prior):
+            if name in scalars:
+                return scalars[name][0]
+            return torch.full((n,), prior.value if prior.is_fixed else prior.center(), dtype=torch.float64)
+
+        a = torch.stack([get_scalar(f"a.{lat.name}", lat.a) for lat in system.lattices], dim=1)
+        b = torch.stack([get_scalar(f"b.{lat.name}", lat.b) if lat.b is not None else a[:, l]
+                         for l, lat in enumerate(system.lattices)], dim=1)
+        A = torch.stack([get_scalar(f"A.{lat.name}", lat.amplitude) for lat in system.lattices], dim=1)
+        s = torch.ones(n, N, dtype=torch.float64)
+        c = torch.zeros(n, N, dtype=torch.float64)
+        for k in range(2, N + 1):
+            s[:, k - 1] = get_scalar(f"s{k}", system.s[k])
+            c[:, k - 1] = get_scalar(f"c{k}", system.c[k])
+
+        reference = system.lattices[self.ref]
+        alpha_ref = angles[f"theta.{reference.name}"][0] if f"theta.{reference.name}" in angles else \
+            torch.full((n,), reference.angle.center(), dtype=torch.float64)
+        alpha = torch.zeros(n, L, dtype=torch.float64)
+        alpha[:, self.ref] = alpha_ref
+        for l, lattice in enumerate(system.lattices):
+            if l == self.ref:
+                continue
+            if f"dtheta.{lattice.name}" not in angles:
+                alpha[:, l] = alpha_ref + lattice.angle.center()
+                continue
+            g = _gcd_period(lattice.period, reference.period)
+            delta = angles[f"dtheta.{lattice.name}"][0]
+            # representative of the relative angle closest to the centre of its prior
+            centre = lattice.angle.center()
+            delta = delta + g * torch.round((centre - delta) / g)
+            theta = alpha_ref + delta
+            if f"theta.{lattice.name}" in angles:
+                # branch: alpha_ref + delta + k g closest (mod period) to the predicted global angle
+                branch = angles[f"theta.{lattice.name}"][0]
+                k_max = int(round(lattice.period / g))
+                options = torch.stack([theta + k * g for k in range(k_max)], dim=1)
+                diff = torch.remainder(options - branch[:, None] + 0.5 * lattice.period, lattice.period) \
+                    - 0.5 * lattice.period
+                theta = options[torch.arange(n), diff.abs().argmin(dim=1)]
+            alpha[:, l] = theta
+
+        drift = torch.zeros(n, 2, dtype=torch.float64)
+        if aux:
+            drift = torch.stack([aux.get("drift.e1", drift[:, 0]), aux.get("drift.e2", drift[:, 1])], dim=1)
+        return {"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c,
+                "z": get_scalar("z", system.z), "blur": get_scalar("blur", system.blur),
+                "frac": torch.zeros(n, L, 2, dtype=torch.float64), "drift": drift}
+
+    # --- reference parameter sets ---
+
+    def from_dict(self, fit):
+        """Physical parameter batch (n = 1) from a dict such as the config's reference_fit."""
+        system = self.system
+        lattices = fit["lattices"]
+        a = torch.tensor([[lattices[lat.name]["a"] for lat in system.lattices]], dtype=torch.float64)
+        b = torch.tensor([[lattices[lat.name].get("b", lattices[lat.name]["a"]) for lat in system.lattices]],
+                         dtype=torch.float64)
+        alpha = torch.tensor([[lattices[lat.name]["angle"] for lat in system.lattices]], dtype=torch.float64)
+        A = torch.tensor([[lattices[lat.name].get("amplitude", 1.0) for lat in system.lattices]], dtype=torch.float64)
+        s = torch.ones(1, self.N, dtype=torch.float64)
+        c = torch.zeros(1, self.N, dtype=torch.float64)
+        for k in range(2, self.N + 1):
+            s[0, k - 1] = fit["s"][k - 1]
+            c[0, k - 1] = fit["c"][k - 1]
+        frac = torch.tensor(fit.get("frac", np.zeros((self.L, 2))), dtype=torch.float64).reshape(1, self.L, 2)
+        drift = torch.tensor([fit.get("drift", [0.0, 0.0])], dtype=torch.float64)
+        params = {"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c,
+                  "z": torch.tensor([float(fit.get("z", 0.0))], dtype=torch.float64),
+                  "blur": torch.tensor([float(fit.get("blur_sigma", 0.0))], dtype=torch.float64),
+                  "frac": frac, "drift": drift}
+        return self.canonicalize(params)
+
+    def to_dict(self, params, i=0):
+        """Plain dict (JSON/YAML friendly) of parameter set i of a batch."""
+        system = self.system
+        out = {"lattices": {}}
+        for l, lat in enumerate(system.lattices):
+            entry = {"type": lat.lattice_type, "a": float(params["a"][i, l]), "angle": float(params["alpha"][i, l]),
+                     "amplitude": float(params["A"][i, l])}
+            if lat.lattice_type == "rectangular":
+                entry["b"] = float(params["b"][i, l])
+            out["lattices"][lat.name] = entry
+        out["s"] = [float(v) for v in params["s"][i]]
+        out["c"] = [float(v) for v in params["c"][i]]
+        out["z"] = float(params["z"][i])
+        out["blur_sigma"] = float(params["blur"][i])
+        out["frac"] = params["frac"][i].tolist()
+        out["drift"] = [float(v) for v in params["drift"][i]]
+        return out
+
+    def check_prior(self, params, margin=0.05):
+        """Names of the free parameters of set 0 outside the priors (or within `margin` of an edge)."""
+        values = self._scalar_values(params)[0]
+        problems = []
+        for j, (name, prior, _, _) in enumerate(self.scalars):
+            value = float(torch.exp(values[j])) if prior.is_log else float(values[j])
+            if not prior.contains(value, margin=margin):
+                problems.append(f"{name} = {value:.4g} vs prior {prior.to_dict()}")
+        for l, lat in enumerate(self.system.lattices):
+            if l == self.ref or lat.angle.is_fixed:
+                continue
+            delta = float(params["alpha"][0, l] - params["alpha"][0, self.ref])
+            low, high = lat.angle.bounds()
+            span = high - low
+            shifted = low + (delta - low) % lat.period if span < lat.period else None
+            if shifted is not None and not (low <= shifted <= high):
+                problems.append(f"dtheta.{lat.name} = {delta:.3f} outside {lat.angle.to_dict()}")
+        return problems
+
+    # --- derived quantities ---
+
+    def derived(self, params, spectrum_structure=None):
+        """
+        Physically meaningful combinations of a parameter batch (dict of (B,) tensors).
+
+        twist.<l>        alpha_l - alpha_ref wrapped to [-g/2, g/2) degrees
+        ratio.<l>        a_l / a_ref
+        moire.<i>-<j>    period 2 pi / |G_i - G_j| (Angstrom) of the shortest first-shell difference
+                         of two atomic (non-stripe) lattices, and its angle (degrees)
+        a_cal.<l>        lattice constants rescaled so that the calibration lattice has its nominal a
+        c2_minus_2s2     combination robust to a weak quadratic display nonlinearity
+        """
+        system = self.system
+        out = {}
+        a, alpha = params["a"], params["alpha"]
+        reference = system.lattices[self.ref]
+        for l, lat in enumerate(system.lattices):
+            if l == self.ref:
+                continue
+            # relative angle modulo the period of the pair (hex-hex: 60); lattices with a longer
+            # period (stripe, rectangular) keep their own period so that the branch is visible
+            g = max(_gcd_period(lat.period, reference.period), lat.period)
+            twist = torch.remainder(alpha[:, l] - alpha[:, self.ref] + 0.5 * g, g) - 0.5 * g
+            out[f"twist.{lat.name}"] = twist
+            out[f"ratio.{lat.name}"] = a[:, l] / a[:, self.ref]
+        atomic = [l for l, lat in enumerate(system.lattices) if lat.lattice_type != "stripe"]
+        first = {l: _first_shell(lat.lattice_type, a[:, l], params["b"][:, l], alpha[:, l], self.first_indices[l])
+                 for l, lat in enumerate(system.lattices) if l in atomic}
+        for i in atomic:
+            for j in atomic:
+                if j <= i:
+                    continue
+                diff = first[i][:, :, None, :] - first[j][:, None, :, :]
+                norm = torch.sqrt((diff ** 2).sum(-1)).flatten(1)
+                k = norm.argmin(dim=1)
+                q = diff.flatten(1, 2)[torch.arange(len(k)), k]
+                name = f"{system.lattices[i].name}-{system.lattices[j].name}"
+                out[f"moire.{name}"] = 2 * math.pi / norm.min(dim=1).values
+                out[f"moire_angle.{name}"] = torch.remainder(torch.rad2deg(torch.atan2(q[:, 1], q[:, 0])), 60.0)
+        if system.calibration:
+            cal = system.names.index(system.calibration["lattice"])
+            factor = float(system.calibration["a"]) / a[:, cal]
+            for l, lat in enumerate(system.lattices):
+                out[f"a_cal.{lat.name}"] = a[:, l] * factor
+        if self.N >= 2:
+            out["c2_minus_2s2"] = params["c"][:, 1] - 2 * params["s"][:, 1]
+        return out
+
+
+def _first_shell(lattice_type, a, b, alpha, indices):
+    """First-shell reciprocal vectors (B, M, 2) of a batch of lattices; indices (M, 2) integers."""
+    recip = lattice_reciprocal(lattice_type, a, b if lattice_type == "rectangular" else None, alpha)
+    n = torch.as_tensor(np.asarray(indices), dtype=recip.dtype, device=recip.device)
+    return torch.einsum("mj,bjd->bmd", n, recip)

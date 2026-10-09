@@ -129,7 +129,8 @@ def cmd_generate(args):
     seed = args.seed if args.seed is not None else SPLIT_SEEDS.get(args.split, 99)
     params = None
     if args.reference:
-        ref = gen.pspace.from_dict(config.reference_fit)
+        from .infer import reference_init
+        ref = reference_init(gen.pspace, config)
         g = torch.Generator().manual_seed(seed)
         params = {k: v.repeat(args.n, *([1] * (v.dim() - 1))) for k, v in ref.items()}
         params["frac"] = torch.rand(args.n, gen.pspace.L, 2, generator=g, dtype=torch.float64)

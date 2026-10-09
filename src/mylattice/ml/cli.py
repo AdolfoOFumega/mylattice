@@ -184,6 +184,21 @@ def cmd_prior_check(args):
     print(f"wrote {out}")
 
 
+def cmd_bench_refine(args):
+    from .benchmark import refine_convergence
+    config = _config(args.config)
+    from .params import ParameterSpace
+    ps = ParameterSpace(config.system, drift_max=(config.artifacts.get("drift") or {}).get("max", 0.0))
+    if args.truth:
+        with open(args.truth) as f:
+            truth = ps.from_dict(json.load(f))
+    else:
+        from .infer import reference_init
+        truth = reference_init(ps, config)
+    refine_convergence(config, truth, n=args.n, iterations=args.iterations, strength=args.strength,
+                       seed=args.seed, out_dir=args.out, log=lambda m: print(m, flush=True))
+
+
 def cmd_refine(args):
     from .infer import run_inference
     run_inference(args, use_network=False)
@@ -247,6 +262,16 @@ def main(argv=None):
     p.add_argument("--image")
     p.add_argument("--out")
     p.set_defaults(func=cmd_prior_check)
+
+    p = sub.add_parser("bench-refine", help="refinement convergence from perturbed starts (synthetic)")
+    p.add_argument("config")
+    p.add_argument("--truth", help="fit.json used as ground truth (default: the reference fit)")
+    p.add_argument("--n", type=int, default=50)
+    p.add_argument("--iterations", type=int, default=400)
+    p.add_argument("--strength", type=float, default=0.6, help="artifact strength")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out", default="bench_refine")
+    p.set_defaults(func=cmd_bench_refine)
 
     for name, func, helptext in (("refine", cmd_refine, "fit an experimental image starting from a manual fit"),
                                  ("infer", cmd_infer, "NN prediction (+ refinement) of an experimental image")):

@@ -89,3 +89,49 @@ python3 -m pytest -q tests          # PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 if old pl
 
 `tests/data/baseline_v0.npz` pins the outputs of the version used for the paper
 (`paper-baseline` tag); `tests/generate_baseline.py` documents how it was produced.
+
+## ML inference of the parameters (`mylattice.ml`, needs torch, pyyaml, pillow)
+
+Given an STM image of a heterostructure, infer the lattice constants and angles of the
+primary lattices, their amplitudes A_ℓ, the self/cross factors s_n, c_n and the vacuum-decay
+distance z, such that mylattice reconstructs the image and its FFT.
+
+1. **Config** (`examples/ml/nibr2_hopg/nibr2_hopg_stripe_o3.yaml`): the primary lattices
+   (`material` from `mylattice/ml/materials.py` or a `type`), priors of every parameter, image
+   geometry targeted to the experiment, artifact model, network and training.
+2. **Network**: a two-branch CNN (real space + log|FFT|) trained on synthetic images generated
+   on the fly on the GPU (exact batched port of the harmonic spectrum + STM artifacts), with
+   uncertainties (β-NLL, von Mises). Fixed sets are stored as recipes (parameters + seed).
+3. **Refinement**: a differentiable fit of the model to the experimental image (FFT and real
+   space, lattice translations, scan drift) starting from the network or from a manual fit.
+
+```bash
+export PYTHONPATH=/path/to/mylattice/src
+CFG=examples/ml/nibr2_hopg/nibr2_hopg_stripe_o3.yaml
+python -m mylattice.ml check-config $CFG            # priors, harmonic structure, reference fit
+python -m mylattice.ml prior-check $CFG             # synthetic samples next to the experiment
+python -m mylattice.ml refine $CFG --init reference --out out_refine     # CPU, ~30 s
+python -m mylattice.ml infer $CFG --checkpoint runs/.../best.pt --out out_infer
+python -m mylattice.ml bench-refine $CFG --truth out_refine/fit.json    # convergence benchmark
+```
+
+Outputs of `refine`/`infer`: `fit.json`, `report.json` (metrics before/after, Laplace
+uncertainties and correlations, derived quantities: twists, moiré periods, calibrated lattice
+constants), `comparison.png` and `reconstruct_main.py` (a mylattice script of the fit).
+
+**Triton** (`slurm/`, Slurm only): `sync_to_triton.sh` (local), then
+`sbatch slurm/run_tests.sh`, `sbatch slurm/train.sh CFG [seed]` (or `--array=1-5` for an
+ensemble), `sbatch slurm/benchmark.sh CFG`. Runs and recipe sets go to
+`$MYLATTICE_ML_ROOT` (`/scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml`);
+`storage.max_gb` / `storage.max_files` guard the disk and file budget.
+
+**Identifiability** (what the data can and cannot fix):
+
+* Min-max normalization hides (A, s_n, c_n) → (λA, λ^{1−n} s_n, λ^{1−n} c_n): the reference
+  lattice has A = 1 and s₁ = 1.
+* Over the observed |q| range the vacuum decay is nearly a Gaussian blur
+  (z_eff ≈ z + 2.4 σ²): the blur is fixed to 0 and z is an effective decay.
+* Rendered images (PNG/JPG) have an unknown display nonlinearity, which shifts (s₂, c₂) by
+  (γ, 2γ): positions and angles are robust, amplitudes are provisional; c₂ − 2s₂ is reported.
+* Lattice constants are in image units (scanner calibration); `calibration` rescales them
+  with a lattice of known constant (e.g. HOPG).

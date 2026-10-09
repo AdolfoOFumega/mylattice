@@ -57,7 +57,8 @@ class FitVariables:
             "logs": torch.tensor([not system.s[n].is_fixed for n in range(2, N + 1)]),
             "logc": torch.tensor([not system.c[n].is_fixed for n in range(2, N + 1)]),
             "zeta": torch.tensor([not system.z.is_fixed]),
-            "frac": torch.ones(L, 2, dtype=torch.bool),
+            # a stripe is invariant along its lines: only its first fractional coordinate matters
+            "frac": torch.tensor([[True, lat.lattice_type != "stripe"] for lat in system.lattices]),
             "drift": torch.tensor([pspace.drift_max > 0] * 2),
             "gain": torch.tensor([True]),
         }
@@ -243,7 +244,13 @@ class Refiner:
         return history
 
     def laplace(self, variables):
-        """Standard deviations of the free variables (normalized units) from the real-space likelihood."""
+        """
+        Standard deviations of the free variables (physical units) from the real-space likelihood,
+        and the strongest correlations between them. A lower bound: the residual is treated as
+        white noise and the model as exact.
+        """
+        gain_free = variables.free["gain"].clone()
+        variables.free["gain"] = torch.zeros_like(gain_free)      # the FFT gain does not enter this likelihood
         vec0 = variables.vector().detach().clone()
 
         def nll(vec):
@@ -267,11 +274,13 @@ class Refiner:
         try:
             cov = torch.linalg.inv(hessian + 1e-9 * torch.eye(len(vec0), dtype=hessian.dtype))
         except RuntimeError:
+            variables.free["gain"] = gain_free
             return {}
         sd = torch.sqrt(torch.diagonal(cov).clamp_min(0))
-        zeta = float(variables.value("zeta")[0])
+        zeta = float(variables.value("zeta")[0].detach())
+        names = variables.names()
         out = {}
-        for (name, group), s in zip(variables.names(), sd.tolist()):
+        for (name, group), s in zip(names, sd.tolist()):
             value = s * STEP[group]
             if group == "zeta":                       # z = softplus(zeta)
                 value *= 1.0 / (1.0 + math.exp(-zeta))
@@ -283,4 +292,12 @@ class Refiner:
             else:
                 unit = "fraction" if group == "frac" else "1"
             out[name] = {"std": value, "unit": unit}
+        corr = cov / torch.outer(sd, sd).clamp_min(1e-300)
+        pairs = []
+        for i in range(len(names)):
+            for j in range(i + 1, len(names)):
+                pairs.append((abs(float(corr[i, j])), names[i][0], names[j][0], float(corr[i, j])))
+        pairs.sort(reverse=True)
+        out["_correlations"] = [{"pair": [a, b], "corr": round(c, 3)} for _, a, b, c in pairs[:12]]
+        variables.free["gain"] = gain_free
         return out

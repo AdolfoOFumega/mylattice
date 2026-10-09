@@ -2,13 +2,15 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.ndimage import gaussian_filter
 from numba import njit
-
+from itertools import product
 from . import windows_fft
 
-import numpy as np
+
+
+
 
 class Lattice2D:
-    def __init__(self, lattice_type="none", a=1.0, alpha=0.0,
+    def __init__(self, lattice_type="none", a=1.0, b=None, alpha=0.0,
                  a1=None, a2=None, basis=None,
                  num_shells=1, max_index=3, shell_tolerance=1e-6):
         """
@@ -18,7 +20,7 @@ class Lattice2D:
         ----------
         lattice_type : str
             'square', 'triangular', 'honeycomb', or 'none' (user-defined).
-        a : float
+        a ,b : float
             Lattice parameter for preset types.
         alpha : float
             Rotation angle in degrees.
@@ -33,20 +35,25 @@ class Lattice2D:
         shell_tolerance : float
             Relative tolerance for grouping |G| into shells.
         """
-        self.lattice_type = lattice_type.lower()
-        self.a = a
-        self.alpha = np.radians(alpha)
-        self.num_shells = num_shells
-        self.max_index = max_index
-        self.shell_tolerance = shell_tolerance
-        
         # Safe defaults for custom lattice
+        if b is None:
+            b = a
         if a1 is None:
             a1 = [1.0, 0.0]
         if a2 is None:
             a2 = [0.0, 1.0]
         if basis is None:
-            basis = [[0.0, 0.0]]
+            basis = [[0.0, 0.0]]        
+        
+        self.lattice_type = lattice_type.lower()
+        self.a = a
+        self.b = b
+        self.alpha = np.radians(alpha)
+        self.num_shells = num_shells
+        self.max_index = max_index
+        self.shell_tolerance = shell_tolerance
+        
+
 
         # Define real-space lattice vectors and basis
         if self.lattice_type == "square":
@@ -55,7 +62,7 @@ class Lattice2D:
             if basis is None:
                basis = [np.array([0.0, 0.0], dtype=float)]
             else:
-               basis = [np.array(b, dtype=float) for b in basis]
+               basis = [np.array(ba, dtype=float) for ba in basis]
 
         elif self.lattice_type == "triangular":
             a1 = np.array([a, 0.0], dtype=float)
@@ -63,7 +70,7 @@ class Lattice2D:
             if basis is None:
                basis = [np.array([0.0, 0.0], dtype=float)]
             else:
-               basis = [np.array(b, dtype=float) for b in basis]
+               basis = [np.array(ba, dtype=float) for ba in basis]
 
         elif self.lattice_type == "honeycomb":
             a1 = np.array([a, 0.0], dtype=float)
@@ -72,32 +79,61 @@ class Lattice2D:
                 np.array([0.0, 0.0], dtype=float),
                 np.array([a / 2.0, (np.sqrt(3) / 6.0) * a], dtype=float)
             ]
+            
+        elif self.lattice_type == "honeycomb_r":
+            a1 = np.array([-(np.sqrt(3) / 2.0) * a, a / 2.0], dtype=float)
+            a2 = np.array([(np.sqrt(3) / 2.0) * a, a / 2.0], dtype=float)
+            basis = [
+                np.array([0.0 ,0.0], dtype=float),
+                np.array([(np.sqrt(3) / 6.0) * a, a / 2.0], dtype=float)
+            ]
+
+        elif self.lattice_type == "honeycomb_r2":
+            a1 = np.array([a, 0.0], dtype=float)
+            a2 = np.array([-a / 2.0, (np.sqrt(3) / 2.0) * a], dtype=float)
+            basis = [
+                np.array([a / 2.0, (np.sqrt(3) / 6.0) * a], dtype=float),
+                np.array([0.0, (2.0*np.sqrt(3) / 6.0) * a], dtype=float)
+            ]
+                       
         elif self.lattice_type == "stripe":
             a1 = np.array([a, 0.0], dtype=float)
             a2 = np.array([0.0, a/10], dtype=float)
             if basis is None:
                basis = [np.array([0.0, 0.0], dtype=float)]
             else:
-               basis = [np.array(b, dtype=float) for b in basis]
-            num_shells=1
-            max_index=2
+               basis = [np.array(ba, dtype=float) for ba in basis]
+            self.num_shells=1
+            self.max_index=2
+            
+
+        elif self.lattice_type == "rectangular":
+            a1 = np.array([a, 0.0], dtype=float)
+            a2 = np.array([0.0, b], dtype=float)
+            if basis is None:
+               basis = [np.array([0.0, 0.0], dtype=float)]
+            else:
+               basis = [np.array(ba, dtype=float) for ba in basis]
+            self.num_shells=2
+            self.max_index=3
+
             
         elif self.lattice_type == "none":
             # Use user-provided vectors, ensure proper array types
             a1 = np.array(a1, dtype=float)
             a2 = np.array(a2, dtype=float)
-            basis = [np.array(b, dtype=float) for b in basis]
+            basis = [np.array(ba, dtype=float) for ba in basis]
 
         else:
             raise ValueError(
-                "Unsupported lattice type! Choose 'square', 'triangular', 'honeycomb', 'stripe' "
+                "Unsupported lattice type! Choose 'square', 'triangular', 'honeycomb', 'stripe', 'rectangular' "
                 "or define your own lattice with lattice_type='none'."
             )
 
         # Rotate real-space vectors
         self.a1 = self.rotate_vector(a1, self.alpha)
         self.a2 = self.rotate_vector(a2, self.alpha)
-        self.basis = [self.rotate_vector(b, self.alpha) for b in basis]
+        self.basis = [self.rotate_vector(ba, self.alpha) for ba in basis]
 
         # Compute reciprocal lattice vectors
         self.b1, self.b2 = self.reciprocal_lattice(self.a1, self.a2)
@@ -214,13 +250,22 @@ class Lattice2D:
             shell_tolerance = self.shell_tolerance
 
         shells = self.get_reciprocal_shells(
-            num_shells=1,
+            num_shells=num_shells,
             max_index=max_index,
             shell_tolerance=shell_tolerance
         )
         return shells[0] if shells else []
 
 
+
+def exponent_tuples(n, n_lattices):
+    """
+    Generate all exponent tuples (a1, a2, ..., aN)
+    such that a1 + a2 + ... + aN = n.
+    """
+    for exps in product(range(n + 1), repeat=n_lattices):
+        if sum(exps) == n:
+            yield exps
         
 class MultiLattice:
     def __init__(self, lattices, intensity=None):
@@ -240,12 +285,12 @@ class MultiLattice:
     def plot_harmonic_components(self):
         """Plot harmonic components in reciprocal space."""
         plt.figure(figsize=(7, 7))
-        colors = ['lime', 'w', 'c', 'b', 'g', 'violet', 'palegreen']
+        colors = ['r', 'b', 'g', 'violet', 'orange']
         # Original lattice
         for i, lattice in enumerate(self.lattices):
             color = colors[i % len(colors)]
             for k in lattice.reciprocal_neighbors:
-                plt.scatter(k[0], k[1], color=color, marker='*',label=f'Lattice {i+1}' if k is lattice.reciprocal_neighbors[0] else "")
+                plt.scatter(k[0], k[1], color=color, s=140, marker='*',label=f'Lattice {i+1}' if k is lattice.reciprocal_neighbors[0] else "")
 
 
         plt.axhline(0, color='k', linewidth=0.5)
@@ -257,39 +302,101 @@ class MultiLattice:
         plt.show()
         
         
-    def get_density(self, grid_size=500,scan_area=200,sigma=0.5,high_order=True,order=2,h_factor=1.0,plot_density=True,cmap="copper", get_FFT=False,
-                          use_window=False, window="circular", wind_alpha=0.3, window_energy_normalize=True):
+    def get_density(self, grid_size=500,scan_area=200,gaussian_smearing=False,sigma=0.5,high_order=True,order=2,unique_order=False,self_factors=None,cross_factors=None,plot_density=True,cmap="copper", get_FFT=False,use_window=False, window="circular", wind_alpha=0.3, window_energy_normalize=True):
         """Get the electronic density formed by the multilattice structure."""
         x = np.linspace(-scan_area/2, scan_area/2, grid_size)
         y = np.linspace(-scan_area/2, scan_area/2, grid_size)
         X, Y = np.meshgrid(x, y)
-        PWs = np.zeros_like(X, dtype=np.complex128)
         
+        # Default factors
+        if self_factors is None:
+            self_factors = [1.0] + [0.0] * (order - 1)
+
+        if cross_factors is None:
+            cross_factors = [0.0] + [1.0] * (order - 1)
+
+        # Safety check
+        if len(self_factors) < order:
+            raise ValueError("self_factors must have at least `order` entries.")
+
+        if len(cross_factors) < order:
+            raise ValueError("cross_factors must have at least `order` entries.")
+        
+
+        density = np.zeros_like(X, dtype=np.complex128)
+        
+        
+        PWs = np.zeros_like(X, dtype=np.complex128)
+       
+        # Store one plane-wave field per lattice
+        PW_lattices = []
+
         for i, lattice in enumerate(self.lattices):
             intensity_factor = self.intensity[i]
+            PW_i = np.zeros_like(X, dtype=np.complex128)
+
             for k in lattice.reciprocal_neighbors:
                 for basis_atom in lattice.basis:
-                    PWs += intensity_factor * np.exp(1j * (k[0] * (X - basis_atom[0]) + k[1] * (Y - basis_atom[1]) ) )
+                    PW_i += intensity_factor * 0.5 * np.exp(1j * (k[0] * (X - basis_atom[0])+ k[1] * (Y - basis_atom[1])))
+
+            PW_lattices.append(PW_i)
+
+        # Order 1: independent lattice contributions
+        density += self_factors[0] * sum(PW_lattices)
+ 
+        # Higher-order terms
+        if high_order is True and order >= 2:
+
+            if unique_order is False:
+                orders_to_include = range(2, order + 1)
+            else:
+                orders_to_include = [order]
+
+            n_lattices = len(PW_lattices)
+
+            for n in orders_to_include:
+
+                self_term = np.zeros_like(X, dtype=np.complex128)
+                cross_term = np.zeros_like(X, dtype=np.complex128)
+
+                for exps in exponent_tuples(n, n_lattices):
+
+                    active_lattices = sum(e > 0 for e in exps)
+
+                    term = np.ones_like(X, dtype=np.complex128)
+
+                    for PW_i, power in zip(PW_lattices, exps):
+                        if power > 0:
+                            term *= PW_i ** power
+
+                    if active_lattices == 1:
+                        self_term += term
+                    else:
+                        cross_term += term
+
+                density += self_factors[n - 1] * self_term
+                density += cross_factors[n - 1] * cross_term 
+ 
+ 
+        density = density.real
+
+        # Normalize density to [0, 1]
+        density = density - np.min(density)
+        density = density / np.max(density)
         
-        # Compute the density considering contributions up to a given order:
-        density=PWs
-        if (high_order is True) and order>=2:
-           for i in range(order-1):
-              density += (h_factor*PWs)**(2+i)
-           
-        density=density.real
-        
-        #We normalize the density [0,1]:  
-        density=density-np.min(density)
-        density=density/np.max(density)
         
         
         # Apply Gaussian filter (convolution)
-        #sigma =0.5  # Standard deviation for Gaussian kernel
-        density_smooth = gaussian_filter(density, sigma=sigma)
-        density_smooth = density_smooth-np.min(density_smooth)
-        density_smooth = density_smooth/np.max(density_smooth)
-        
+        if gaussian_smearing is True:
+           #sigma == Standard deviation for Gaussian kernel
+           density_smooth = gaussian_filter(density, sigma=sigma)
+           density_smooth = density_smooth-np.min(density_smooth)
+           density_smooth = density_smooth/np.max(density_smooth)
+             
+        else:
+           density_smooth = density
+           
+           
         # --- Save density x-y map ---
 
         density_flat = density_smooth.flatten()
@@ -348,10 +455,10 @@ class MultiLattice:
            ky_flat = Y.flatten()
            data_to_save = np.column_stack((kx_flat, ky_flat, np.log1p(magnitude_flat)))
            np.savetxt(f"STM_FFT.txt", data_to_save, header="kx\tky\tfft", fmt="%.6e", delimiter="\t")
-        
+           
         
            plt.figure(figsize=(7, 7))
-           plt.imshow(np.log1p(magnitude), extent=[kx[0], kx[-1], ky[0], ky[-1]], cmap="inferno")
+           plt.imshow(np.log1p(magnitude),  origin='lower', extent=[kx[0], kx[-1], ky[0], ky[-1]], cmap="inferno")
            #sq=1
            #plt.imshow(np.log1p(magnitude), extent=[-sq, sq, -sq, sq], cmap="gray", vmin=10, vmax=20)
            #plt.imshow(np.log1p(magnitude), cmap="gray", vmin=10, vmax=20)
@@ -371,11 +478,11 @@ class MultiLattice:
     
                for k in lattice.reciprocal_neighbors:
                    # Save data point
-                   recip_list.append([-k[0], k[1], i + 1])  # i+1 identifies which lattice it came from
+                   recip_list.append([k[0], k[1], i + 1])  # i+1 identifies which lattice it came from
         
                    # Plot
                    plt.scatter(
-                       -k[0], k[1], 
+                       k[0], k[1], 
                        color=color, s=80,
                        facecolors='none',
                        marker='o',

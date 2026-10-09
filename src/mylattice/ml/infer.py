@@ -13,13 +13,14 @@ from .reconstruct import comparison_figure, export_script, image_metrics
 from .refine import FitVariables, Refiner
 
 
-def network_estimate(checkpoints, image, log=print):
-    """Ensemble prediction (mixture of the members) for one image on the training grid."""
+def network_estimate(checkpoints, stm_image, log=print):
+    """Ensemble prediction (mixture of the members) for one STMImage, resampled to each training grid."""
     from .evaluate import apply_calibration
     from .train import load_model, predict
     outs, pspace = [], None
     for path in checkpoints:
         model, config, gen, state = load_model(path, "cpu")
+        image = to_grid(stm_image, gen.grid)
         out = predict(model, gen, torch.tensor(image[None].copy(), dtype=torch.float32))
         outs.append(apply_calibration(out, state.get("calibration")))
         pspace = gen.pspace
@@ -59,7 +60,7 @@ def run_inference(args, use_network=True, log=print):
     if use_network:
         from .train import run_dir
         checkpoints = args.checkpoint or [os.path.join(run_dir(config), "best.pt")]
-        decoded = network_estimate(checkpoints, exp, log=log)
+        decoded = network_estimate(checkpoints, image, log=log)
         init = decoded["params"]
         report["network"] = {
             "scalar": {k: {"value": float(v[0][0]), "low68": float(v[2][0]), "high68": float(v[3][0])}

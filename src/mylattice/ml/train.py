@@ -19,6 +19,19 @@ def select_device(device="auto"):
     return torch.device(device)
 
 
+def amp_dtype_for(device, preference="bf16"):
+    """Autocast dtype: bf16 where supported natively (Ampere+), fp16 otherwise, None on CPU."""
+    if device.type != "cuda" or preference in (None, "none", False):
+        return None
+    if preference == "bf16":
+        try:
+            native = torch.cuda.is_bf16_supported(including_emulation=False)
+        except TypeError:
+            native = torch.cuda.get_device_capability(device)[0] >= 8
+        return torch.bfloat16 if native else torch.float16
+    return torch.float16
+
+
 def run_dir(config, seed=None):
     out = config.resolve(config.output)
     return f"{out}_s{seed}" if seed is not None else out
@@ -169,10 +182,7 @@ def train(config, seed=None, steps=None, device=None, resume=True, batch_size=No
         return min_ratio + (1 - min_ratio) * 0.5 * (1 + math.cos(math.pi * min(t, 1.0)))
 
     scheduler = torch.optim.lr_scheduler.LambdaLR(optimizer, schedule)
-    amp = tcfg.get("amp", "bf16") if device.type == "cuda" else None
-    amp_dtype = {"bf16": torch.bfloat16, "fp16": torch.float16}.get(amp)
-    if amp_dtype == torch.bfloat16 and not torch.cuda.is_bf16_supported():
-        amp_dtype = torch.float16
+    amp_dtype = amp_dtype_for(device, tcfg.get("amp", "bf16"))
     scaler = torch.amp.GradScaler("cuda", enabled=amp_dtype == torch.float16)
 
     loss_cfg = tcfg.get("loss", {})

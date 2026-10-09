@@ -56,7 +56,7 @@ def test_refinement_from_a_perturbed_start(synthetic):
     fitted = variables.physical()
     assert after["real_space_corr"] > max(0.97, before)
     np.testing.assert_allclose(fitted["a"].detach()[0, :2], truth["a"][0, :2], rtol=5e-3)
-    twist = float(fitted["alpha"][0, 0] - fitted["alpha"][0, 1])
+    twist = float(fitted["alpha"][0, 0].detach() - fitted["alpha"][0, 1].detach())
     assert abs(twist - 5.0) < 0.2
     sigma = refiner.laplace(variables)
     assert "a.NiBr2" in sigma and sigma["a.NiBr2"]["std"] > 0

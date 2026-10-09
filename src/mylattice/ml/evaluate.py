@@ -6,7 +6,7 @@ import os
 import numpy as np
 import torch
 
-from .train import get_recipe, load_model, predict
+from .train import amp_dtype_for, get_recipe, load_model, predict
 
 SPLIT_SEEDS = {"val": 12345, "test": 777, "bench_manual": 4242}
 
@@ -91,8 +91,7 @@ def evaluate(checkpoint, split="test", n=4096, device=None, out_dir=None, log=pr
     images, info = generator.recipe_images(recipe)
     images, info = images[:n], {k: v[:n] for k, v in info.items()}
     params = {k: v[:n] for k, v in recipe["params"].items()}
-    amp = torch.bfloat16 if generator.device.type == "cuda" else None
-    raw = predict(model, generator, images, amp_dtype=amp)
+    raw = predict(model, generator, images, amp_dtype=amp_dtype_for(generator.device))
     out = apply_calibration(raw, state.get("calibration"))
     report = evaluate_outputs(out, params, generator.pspace, info)
     report["uncalibrated"] = {name: {k: v for k, v in entry.items() if k.startswith("cover")}

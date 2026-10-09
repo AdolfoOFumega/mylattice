@@ -128,9 +128,20 @@ def cmd_smoke(args):
             out = model(batch["real"], batch["fft"])
         (out["mu"].float().pow(2).mean() + out["angle"].float().pow(2).mean()).backward()
 
-    t_net = timed(step, reps=3)
+    while True:
+        try:
+            t_net = timed(step, reps=3)
+            break
+        except torch.OutOfMemoryError:
+            if B <= 8:
+                raise
+            B //= 2
+            batch = {k: (v[:B] if torch.is_tensor(v) else v) for k, v in batch.items()}
+            model.zero_grad(set_to_none=True)
+            torch.cuda.empty_cache()
+            print(f"out of memory: network timing with batch {B}", flush=True)
     print(f"batch {B}: simulator {1e3 * t_sim:.1f} ms, full batch (artifacts + preprocessing) "
-          f"{1e3 * t_batch:.1f} ms, network fwd+bwd {1e3 * t_net:.1f} ms -> ~{B / (t_batch + t_net):.0f} img/s",
+          f"{1e3 * t_batch:.1f} ms, network fwd+bwd {1e3 * t_net:.1f} ms -> ~{B / (t_batch * B / len(sample['a']) + t_net):.0f} img/s",
           flush=True)
     if device.type == "cuda":
         print(f"peak memory {torch.cuda.max_memory_allocated() / 1e9:.2f} GB", flush=True)

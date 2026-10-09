@@ -5,7 +5,7 @@
 #SBATCH --time=00:25:00
 #SBATCH --mem=16G
 #SBATCH --cpus-per-task=4
-#SBATCH --gpus=1
+#SBATCH --gres=gpu:a100:1
 #SBATCH --partition=gpu-debug
 #SBATCH --output=/scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml/slurm_logs/%x-%j.out
 set -eo pipefail

@@ -1,0 +1,286 @@
+"""Differentiable refinement of the model parameters against an experimental image.
+
+Losses (on the training grid, after the shared preprocessing):
+
+* FFT loss: |F_exp|^2 ~ g^2 |F_sim|^2 + B(k)^2 on the half plane 0.1 < |k| < kmax, compared in
+  log after a Gaussian smoothing in k of s pixels (coarse to fine). B(k) is a smooth background
+  estimated once from the experiment. It does not depend on the lattice translations.
+* real-space loss: Huber loss of exp - (alpha sim + beta) with alpha, beta solved in closed
+  form (least squares) at every step.
+
+Stages: geometry (lattice constants, angles, drift) on the smoothed FFT, then amplitudes,
+self/cross factors and z, then translations (registry) in real space, then everything.
+Uncertainties: Laplace approximation of the real-space Gaussian likelihood (a lower bound).
+"""
+import math
+
+import numpy as np
+import torch
+from scipy import ndimage
+
+from .preprocess import level, standardize
+from .registry import estimate_registry
+
+# step scale of every variable group in the normalized parametrization
+STEP = {"loga": 0.004, "logb": 0.004, "alpha": 0.15, "drift": 0.004, "logA": 0.08, "logs": 0.08,
+        "logc": 0.08, "zeta": 0.1, "frac": 0.02, "gain": 0.05}
+
+STAGES = [
+    dict(name="geometry", groups=["loga", "logb", "alpha", "drift", "gain"], loss="fft", smooth=2.0, steps=0.25),
+    dict(name="amplitudes", groups=["loga", "logb", "alpha", "drift", "gain", "logA", "logs", "logc", "zeta"],
+         loss="fft", smooth=1.0, steps=0.25),
+    dict(name="registry", groups=["frac"], loss="real", smooth=0.0, steps=0.15),
+    dict(name="all", groups=list(STEP), loss="both", smooth=0.5, steps=0.35),
+]
+
+
+def _softplus_inverse(y):
+    y = max(float(y), 1e-6)
+    return y + math.log(-math.expm1(-y))
+
+
+class FitVariables:
+    """Unconstrained variables of one parameter set (batch of one) of a ParameterSpace."""
+
+    def __init__(self, pspace, params):
+        self.pspace = pspace
+        system = pspace.system
+        p = {k: v.detach().to(torch.float64).cpu().clone() for k, v in params.items()}
+        self.base = p
+        L, N = pspace.L, pspace.N
+        self.free = {
+            "loga": torch.tensor([not lat.a.is_fixed for lat in system.lattices]),
+            "logb": torch.tensor([lat.b is not None and not lat.b.is_fixed for lat in system.lattices]),
+            "alpha": torch.tensor([True] * L),
+            "logA": torch.tensor([l != pspace.ref and not lat.amplitude.is_fixed
+                                  for l, lat in enumerate(system.lattices)]),
+            "logs": torch.tensor([not system.s[n].is_fixed for n in range(2, N + 1)]),
+            "logc": torch.tensor([not system.c[n].is_fixed for n in range(2, N + 1)]),
+            "zeta": torch.tensor([not system.z.is_fixed]),
+            "frac": torch.ones(L, 2, dtype=torch.bool),
+            "drift": torch.tensor([pspace.drift_max > 0] * 2),
+            "gain": torch.tensor([True]),
+        }
+        self.init = {
+            "loga": torch.log(p["a"][0]), "logb": torch.log(p["b"][0]), "alpha": p["alpha"][0].clone(),
+            "logA": torch.log(p["A"][0].clamp_min(1e-8)), "logs": torch.log(p["s"][0, 1:].clamp_min(1e-8)),
+            "logc": torch.log(p["c"][0, 1:].clamp_min(1e-8)),
+            "zeta": torch.tensor([_softplus_inverse(p["z"][0])], dtype=torch.float64),
+            "frac": p["frac"][0].clone(), "drift": p["drift"][0].clone(),
+            "gain": torch.zeros(1, dtype=torch.float64),
+        }
+        # normalized displacements u: value = init + STEP * u (only free entries move)
+        self.u = {k: torch.zeros_like(v, requires_grad=True) for k, v in self.init.items()}
+
+    def value(self, name):
+        return self.init[name] + STEP[name] * self.u[name] * self.free[name]
+
+    def physical(self):
+        p = dict(self.base)
+        p["a"] = torch.exp(self.value("loga"))[None]
+        p["b"] = torch.where(self.free["logb"], torch.exp(self.value("logb")), p["a"][0])[None]
+        p["alpha"] = self.value("alpha")[None]
+        p["A"] = torch.exp(self.value("logA"))[None]
+        p["s"] = torch.cat([torch.ones(1, dtype=torch.float64), torch.exp(self.value("logs"))])[None]
+        p["c"] = torch.cat([torch.zeros(1, dtype=torch.float64), torch.exp(self.value("logc"))])[None]
+        p["z"] = torch.nn.functional.softplus(self.value("zeta"))
+        p["frac"] = self.value("frac")[None]
+        p["drift"] = self.value("drift")[None]
+        return p
+
+    def gain(self):
+        return self.value("gain")[0]
+
+    def parameters(self, groups):
+        return [self.u[g] for g in groups if g in self.u and bool(self.free[g].any())]
+
+    def vector(self):
+        """Free normalized variables as one vector (for the Laplace approximation)."""
+        return torch.cat([self.u[k][self.free[k]] for k in STEP])
+
+    def set_vector(self, vec):
+        i = 0
+        for k in STEP:
+            n = int(self.free[k].sum())
+            with torch.no_grad():
+                self.u[k][self.free[k]] = vec[i:i + n]
+            i += n
+
+    def names(self):
+        """(name, group) of every free variable, in the order of vector()."""
+        out = []
+        lattice_names = [lat.name for lat in self.pspace.system.lattices]
+        for k in STEP:
+            for row in torch.nonzero(self.free[k], as_tuple=False).tolist():
+                if k in ("loga", "logb", "alpha", "logA"):
+                    name = f"{k.replace('log', '')}.{lattice_names[row[0]]}"
+                elif k in ("logs", "logc"):
+                    name = f"{k[3:]}{row[0] + 2}"
+                elif k == "frac":
+                    name = f"frac.{lattice_names[row[0]]}.{row[1]}"
+                elif k == "drift":
+                    name = f"drift.e{row[0] + 1}"
+                else:
+                    name = "z" if k == "zeta" else k
+                out.append((name, k))
+        return out
+
+
+class Refiner:
+    """Fits the forward model of a SyntheticGenerator to one experimental image (n, n)."""
+
+    def __init__(self, generator, image):
+        self.gen = generator
+        self.grid = generator.grid
+        self.pre = generator.pre
+        self.spectrum = generator.spectrum.to("cpu").double()
+        exp = torch.as_tensor(image, dtype=torch.float64)[None]
+        self.exp = standardize(level(exp, self.pre.plane_order, self.pre.line_level, self.pre.fast_axis),
+                               clip=None)[0]
+        fx = self.pre.fft
+        self.mask = torch.tensor((np.hypot(*np.meshgrid(fx.kx, fx.ky)) > max(0.12, 3 * (fx.kx[1] - fx.kx[0])))
+                                 & (np.meshgrid(fx.kx, fx.ky)[0] > 0.08))
+        self.power_exp_raw = self._power(self.exp[None])[0].detach()
+        # smooth background of the experimental spectrum (peaks removed by a large median filter)
+        bg = ndimage.median_filter(self.power_exp_raw.numpy(), size=21, mode="nearest")
+        self.background = torch.tensor(ndimage.gaussian_filter(bg, 4.0)).clamp_min(1e-12)
+        self._smoothed = {}
+
+    def _power(self, img):
+        window = self.pre.fft.window.to(img.dtype)
+        F = torch.fft.rfft2(img * window, s=(self.pre.fft.npad, self.pre.fft.npad))
+        F = torch.fft.fftshift(F, dim=-2)
+        rows = torch.as_tensor(self.pre.fft.rows)
+        cols = torch.as_tensor(self.pre.fft.cols)
+        return (F.abs() ** 2).index_select(-2, rows).index_select(-1, cols)
+
+    @staticmethod
+    def _smooth(power, sigma):
+        if sigma <= 0:
+            return power
+        radius = int(math.ceil(3 * sigma))
+        t = torch.arange(-radius, radius + 1, dtype=power.dtype)
+        kernel = torch.exp(-0.5 * (t / sigma) ** 2)
+        kernel = kernel / kernel.sum()
+        x = power[:, None]
+        x = torch.nn.functional.conv2d(torch.nn.functional.pad(x, (radius, radius, 0, 0), mode="replicate"),
+                                       kernel.view(1, 1, 1, -1))
+        x = torch.nn.functional.conv2d(torch.nn.functional.pad(x, (0, 0, radius, radius), mode="replicate"),
+                                       kernel.view(1, 1, -1, 1))
+        return x[:, 0]
+
+    def simulate(self, variables):
+        p = variables.physical()
+        fwd = self.gen.pspace.to_forward(p, self.spectrum)
+        img = self.spectrum(fwd, self.grid, bandlimit=self.gen.bandlimit, normalize=None, out_dtype=torch.float64)
+        img = level(img, self.pre.plane_order, self.pre.line_level, self.pre.fast_axis)
+        return img[0]
+
+    def fft_loss(self, sim, variables, smooth):
+        if smooth not in self._smoothed:
+            self._smoothed[smooth] = (self._smooth(self.power_exp_raw[None], smooth)[0],
+                                      self._smooth(self.background[None], smooth)[0])
+        power_exp, background = self._smoothed[smooth]
+        sim = sim / sim.std().clamp_min(1e-12)
+        power_sim = self._smooth(self._power(sim[None]), smooth)[0]
+        scale = power_exp[self.mask].mean() / power_sim[self.mask].mean().clamp_min(1e-30)
+        model = scale * torch.exp(2 * variables.gain()) * power_sim + background
+        diff = torch.log(model) - torch.log(power_exp + 1e-30)
+        return (diff[self.mask] ** 2).mean()
+
+    def contrast(self, sim):
+        """Least-squares contrast alpha and offset beta of the simulation."""
+        s = sim - sim.mean()
+        alpha = (s * (self.exp - self.exp.mean())).sum() / (s * s).sum().clamp_min(1e-30)
+        beta = self.exp.mean() - alpha * sim.mean()
+        return alpha, beta
+
+    def real_loss(self, sim, delta=1.5):
+        alpha, beta = self.contrast(sim)
+        r = self.exp - (alpha * sim + beta)
+        scale = 1.4826 * (r.detach() - r.detach().median()).abs().median().clamp_min(1e-6)
+        x = r / scale
+        huber = torch.where(x.abs() < delta, 0.5 * x * x, delta * (x.abs() - 0.5 * delta))
+        return huber.mean()
+
+    def loss(self, variables, kind, smooth):
+        sim = self.simulate(variables)
+        if kind == "fft":
+            return self.fft_loss(sim, variables, smooth)
+        if kind == "real":
+            return self.real_loss(sim)
+        return self.fft_loss(sim, variables, smooth) + 0.5 * self.real_loss(sim)
+
+    def register(self, variables):
+        """Initial translations from the off-grid Fourier coefficients of the experiment."""
+        p = {k: v.detach() for k, v in variables.physical().items()}
+        fwd = self.gen.pspace.to_forward(p, self.spectrum)
+        fwd.pop("frac", None)
+        frac, score = estimate_registry(self.exp, self.spectrum, fwd, self.grid, window=self.pre.fft.window)
+        with torch.no_grad():
+            variables.init["frac"] = frac.clone()
+            variables.u["frac"].zero_()
+        return score
+
+    def fit(self, variables, iterations=600, log=print):
+        history = []
+        for stage in STAGES:
+            steps = max(1, int(stage["steps"] * iterations))
+            if stage["name"] == "registry":
+                score = self.register(variables)
+                log(f"  registry correlation score {score:.3f}")
+            params = variables.parameters(stage["groups"])
+            optimizer = torch.optim.Adam(params, lr=0.1)
+            scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps, eta_min=0.01)
+            for it in range(steps):
+                optimizer.zero_grad()
+                loss = self.loss(variables, stage["loss"], stage["smooth"])
+                loss.backward()
+                optimizer.step()
+                scheduler.step()
+            history.append((stage["name"], float(loss.detach())))
+            log(f"  stage {stage['name']:10s} loss {float(loss.detach()):.4f}")
+        return history
+
+    def laplace(self, variables):
+        """Standard deviations of the free variables (normalized units) from the real-space likelihood."""
+        vec0 = variables.vector().detach().clone()
+
+        def nll(vec):
+            variables_local = variables
+            i = 0
+            for k in STEP:
+                n = int(variables_local.free[k].sum())
+                u = variables_local.u[k].detach().clone()
+                u[variables_local.free[k]] = vec[i:i + n]
+                variables_local.u[k] = u
+                i += n
+            sim = self.simulate(variables_local)
+            alpha, beta = self.contrast(sim)
+            r = self.exp - (alpha * sim + beta)
+            return 0.5 * (r * r).sum() / float(r.detach().var())
+
+        hessian = torch.autograd.functional.hessian(nll, vec0)
+        variables.set_vector(vec0)
+        for k in STEP:
+            variables.u[k] = variables.u[k].detach().clone().requires_grad_(True)
+        try:
+            cov = torch.linalg.inv(hessian + 1e-9 * torch.eye(len(vec0), dtype=hessian.dtype))
+        except RuntimeError:
+            return {}
+        sd = torch.sqrt(torch.diagonal(cov).clamp_min(0))
+        zeta = float(variables.value("zeta")[0])
+        out = {}
+        for (name, group), s in zip(variables.names(), sd.tolist()):
+            value = s * STEP[group]
+            if group == "zeta":                       # z = softplus(zeta)
+                value *= 1.0 / (1.0 + math.exp(-zeta))
+                unit = "A"
+            elif group.startswith("log"):
+                unit = "relative"
+            elif group == "alpha":
+                unit = "deg"
+            else:
+                unit = "fraction" if group == "frac" else "1"
+            out[name] = {"std": value, "unit": unit}
+        return out

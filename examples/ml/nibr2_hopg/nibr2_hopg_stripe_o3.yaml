@@ -41,7 +41,7 @@ image:
   fast_axis: x
   bandlimit: true
   preprocess: {plane_order: 1, line_level: median, clip_sigma: 5.0}
-  fft: {window: circular, alpha: 0.3, pad: 2, kmin: 0.10, kmax: 4.5}
+  fft: {window: circular, alpha: 0.3, pad: 1, kmin: 0.10, kmax: 4.5}
 
 artifacts:
   strength_ramp: {start: 0.3, steps: 10000}

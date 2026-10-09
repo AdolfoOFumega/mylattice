@@ -29,7 +29,7 @@ image:
   pixel_size: 0.6
   fast_axis: x
   bandlimit: true
-  fft: {window: circular, alpha: 0.3, pad: 2, kmin: 0.10, kmax: 4.5}
+  fft: {window: circular, alpha: 0.3, pad: 1, kmin: 0.10, kmax: 4.5}
 
 artifacts:
   strength_ramp: {start: 0.3, steps: 4000}

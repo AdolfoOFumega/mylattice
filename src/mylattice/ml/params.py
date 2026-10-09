@@ -336,6 +336,7 @@ class ParameterSpace:
     def to_dict(self, params, i=0):
         """Plain dict (JSON/YAML friendly) of parameter set i of a batch."""
         system = self.system
+        params = {k: v.detach().cpu() for k, v in params.items()}
         out = {"lattices": {}}
         for l, lat in enumerate(system.lattices):
             entry = {"type": lat.lattice_type, "a": float(params["a"][i, l]), "angle": float(params["alpha"][i, l]),

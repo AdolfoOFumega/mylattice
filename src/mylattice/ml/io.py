@@ -212,3 +212,36 @@ def experiment_image(config, path=None):
                       scale_bar_length=bar.get("length_A") if bar else None,
                       colormap=spec.get("colormap", "luminance"), origin=spec.get("origin", "upper"),
                       crop=spec.get("crop"))
+
+
+def extract_svg_images(svg_path, out_dir):
+    """
+    Save the raster images embedded in an SVG (base64 data URIs) as files.
+
+    Returns a list of (path, width, height) of the extracted images, in document order.
+    """
+    import base64
+    import re
+    from PIL import Image
+    with open(svg_path) as f:
+        text = f.read()
+    pattern = re.compile(r'href\s*=\s*"data:image/(png|jpe?g);base64,([^"]+)"')
+    os.makedirs(out_dir, exist_ok=True)
+    base = os.path.splitext(os.path.basename(svg_path))[0]
+    out = []
+    for i, (fmt, data) in enumerate(pattern.findall(text)):
+        ext = "jpg" if fmt.startswith("jp") else "png"
+        path = os.path.join(out_dir, f"{base}_{i}.{ext}")
+        data = "".join(data.split())
+        try:
+            raw = base64.b64decode(data + "=" * (-len(data) % 4))
+            with open(path, "wb") as f:
+                f.write(raw)
+            with Image.open(path) as im:
+                im.load()                               # decode fully: truncated blobs raise here
+                out.append((path, im.width, im.height))
+        except Exception as err:                       # malformed blob: skip it
+            if os.path.exists(path):
+                os.remove(path)
+            print(f"skipped embedded image {i} of {svg_path}: {err}")
+    return out

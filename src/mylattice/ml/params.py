@@ -28,6 +28,24 @@ def _gcd_period(p1, p2):
     return float(math.gcd(int(round(p1)), int(round(p2))))
 
 
+def apply_ties(params, ties):
+    """
+    Commensurate superstructures: a = scale * a_parent, b = scale * b_parent and
+    alpha = alpha_parent + angle for every tied lattice (functional, autograd safe).
+    """
+    if not ties:
+        return params
+    params = dict(params)
+    columns = {key: list(params[key].unbind(dim=1)) for key in ("a", "b", "alpha")}
+    for l, parent, scale, angle in ties:
+        columns["a"][l] = scale * columns["a"][parent]
+        columns["b"][l] = scale * columns["b"][parent]
+        columns["alpha"][l] = columns["alpha"][parent] + angle
+    for key, cols in columns.items():
+        params[key] = torch.stack(cols, dim=1)
+    return params
+
+
 class ParameterSpace:
     """Priors and target encoding of one SystemSpec (see module docstring)."""
 
@@ -71,6 +89,7 @@ class ParameterSpace:
             if lattice.period > g:
                 self.angles.append((f"theta.{lattice.name}", lattice.period, "branch", l))
 
+        self.ties = system.tied()
         self.aux = ["drift.e1", "drift.e2"] if self.drift_max > 0 else []
         self.first_indices = [reciprocal_indices(lat.template()) for lat in system.lattices]
         moments = [prior.transformed_moments() for _, prior, _, _ in self.scalars]
@@ -135,7 +154,7 @@ class ParameterSpace:
             params["drift"] = torch.stack([r * torch.cos(phi), r * torch.sin(phi)], dim=1)
         else:
             params["drift"] = torch.zeros(n, 2, dtype=torch.float64, device=dev)
-        return self.canonicalize(params)
+        return self.canonicalize(apply_ties(params, self.ties))
 
     def canonicalize(self, params):
         """Rectangular lattices: a <= b (swap and rotate by 90 degrees otherwise)."""
@@ -305,16 +324,20 @@ class ParameterSpace:
         drift = torch.zeros(n, 2, dtype=torch.float64)
         if aux:
             drift = torch.stack([aux.get("drift.e1", drift[:, 0]), aux.get("drift.e2", drift[:, 1])], dim=1)
-        return {"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c,
-                "z": get_scalar("z", system.z), "blur": get_scalar("blur", system.blur),
-                "frac": torch.zeros(n, L, 2, dtype=torch.float64), "drift": drift}
+        return apply_ties({"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c,
+                           "z": get_scalar("z", system.z), "blur": get_scalar("blur", system.blur),
+                           "frac": torch.zeros(n, L, 2, dtype=torch.float64), "drift": drift}, self.ties)
 
     # --- reference parameter sets ---
 
     def from_dict(self, fit):
         """Physical parameter batch (n = 1) from a dict such as the config's reference_fit."""
         system = self.system
-        lattices = fit["lattices"]
+        lattices = {name: dict(entry) for name, entry in fit["lattices"].items()}
+        for lat in system.lattices:
+            entry = lattices.setdefault(lat.name, {})
+            entry.setdefault("a", 1.0)                       # tied lattices: set from the parent below
+            entry.setdefault("angle", 0.0)
         a = torch.tensor([[lattices[lat.name]["a"] for lat in system.lattices]], dtype=torch.float64)
         b = torch.tensor([[lattices[lat.name].get("b", lattices[lat.name]["a"]) for lat in system.lattices]],
                          dtype=torch.float64)
@@ -331,7 +354,7 @@ class ParameterSpace:
                   "z": torch.tensor([float(fit.get("z", 0.0))], dtype=torch.float64),
                   "blur": torch.tensor([float(fit.get("blur_sigma", 0.0))], dtype=torch.float64),
                   "frac": frac, "drift": drift}
-        return self.canonicalize(params)
+        return self.canonicalize(apply_ties(params, self.ties))
 
     def to_dict(self, params, i=0):
         """Plain dict (JSON/YAML friendly) of parameter set i of a batch."""
@@ -397,7 +420,7 @@ class ParameterSpace:
             twist = torch.remainder(alpha[:, l] - alpha[:, self.ref] + 0.5 * g, g) - 0.5 * g
             out[f"twist.{lat.name}"] = twist
             out[f"ratio.{lat.name}"] = a[:, l] / a[:, self.ref]
-        atomic = [l for l, lat in enumerate(system.lattices) if lat.lattice_type != "stripe"]
+        atomic = [l for l, lat in enumerate(system.lattices) if lat.lattice_type != "stripe" and lat.tie is None]
         first = {l: _first_shell(lat.lattice_type, a[:, l], params["b"][:, l], alpha[:, l], self.first_indices[l])
                  for l, lat in enumerate(system.lattices) if l in atomic}
         for i in atomic:

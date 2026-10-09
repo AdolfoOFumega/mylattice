@@ -18,6 +18,7 @@ import numpy as np
 import torch
 from scipy import ndimage
 
+from .params import apply_ties
 from .preprocess import level, standardize
 from .registry import estimate_registry
 
@@ -51,7 +52,7 @@ class FitVariables:
         self.free = {
             "loga": torch.tensor([not lat.a.is_fixed for lat in system.lattices]),
             "logb": torch.tensor([lat.b is not None and not lat.b.is_fixed for lat in system.lattices]),
-            "alpha": torch.tensor([True] * L),
+            "alpha": torch.tensor([lat.tie is None for lat in system.lattices]),
             "logA": torch.tensor([l != pspace.ref and not lat.amplitude.is_fixed
                                   for l, lat in enumerate(system.lattices)]),
             "logs": torch.tensor([not system.s[n].is_fixed for n in range(2, N + 1)]),
@@ -87,7 +88,7 @@ class FitVariables:
         p["z"] = torch.nn.functional.softplus(self.value("zeta"))
         p["frac"] = self.value("frac")[None]
         p["drift"] = self.value("drift")[None]
-        return p
+        return apply_ties(p, self.pspace.ties)
 
     def gain(self):
         return self.value("gain")[0]

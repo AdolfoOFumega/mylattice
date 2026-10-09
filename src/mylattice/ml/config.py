@@ -13,7 +13,9 @@ Prior specifications (any scalar parameter):
 
 Angles are mylattice `alpha` values in degrees. The reference lattice has a global
 angle; every other lattice gives `relative_to: <reference>` and a prior on
-alpha - alpha_reference.
+alpha - alpha_reference. A commensurate superstructure (CDW) is tied to its parent,
+`tie: {to: NbSe2, superstructure: 3x3}` (or `scale`, `angle`): its lattice constant and
+angle follow the parent and only its amplitude is inferred.
 """
 import copy
 import os
@@ -121,7 +123,8 @@ class LatticeSpec:
     """One primary lattice: type, priors of its geometry and amplitude."""
 
     def __init__(self, name, lattice_type, a, angle, amplitude, b=None, relative_to=None,
-                 material=None, nominal=None):
+                 material=None, nominal=None, tie=None):
+        self.tie = tie
         self.name = name
         self.lattice_type = lattice_type
         self.a = a
@@ -152,9 +155,23 @@ class LatticeSpec:
         if lattice_type not in ANGLE_PERIODS:
             raise ValueError(f"{name}: unsupported lattice type {lattice_type!r} "
                              f"(supported: {', '.join(ANGLE_PERIODS)})")
-        if "a" not in spec:
+        tie = None
+        if "tie" in spec:
+            tie = dict(spec["tie"])
+            if "to" not in tie:
+                raise ValueError(f"{name}: tie needs `to: <parent lattice>`")
+            if "superstructure" in tie:
+                from .materials import SUPERSTRUCTURES
+                entry = SUPERSTRUCTURES[tie["superstructure"]]
+                tie.setdefault("scale", entry["scale"])
+                tie.setdefault("angle", entry["angle"])
+            tie["scale"] = float(tie.get("scale", 1.0))
+            tie["angle"] = float(tie.get("angle", 0.0))
+            if lattice_type is None:
+                lattice_type = "triangular"
+        if "a" not in spec and tie is None:
             raise ValueError(f"{name}: missing prior `a`")
-        a = Prior.parse(spec["a"], nominal.get("a"), f"{name}.a")
+        a = Prior.parse(spec.get("a", {"fixed": 1.0}), nominal.get("a"), f"{name}.a")
         b = None
         if lattice_type == "rectangular":
             if "b" not in spec:
@@ -164,12 +181,16 @@ class LatticeSpec:
         relative_to = angle_spec.pop("relative_to", None)
         angle = Prior.parse(angle_spec, None, f"{name}.angle")
         amplitude = Prior.parse(spec.get("amplitude", {"fixed": 1.0}), None, f"{name}.amplitude")
+        if tie is not None:
+            a = Prior("fixed", value=1.0)
+            angle = Prior("fixed", value=0.0)
+            relative_to = tie["to"]
         return cls(name, lattice_type, a, angle, amplitude, b=b, relative_to=relative_to,
-                   material=material, nominal=nominal)
+                   material=material, nominal=nominal, tie=tie)
 
-    def template(self):
+    def template(self, parent=None):
         """Lattice2D with the index structure of this lattice (generic, non-degenerate geometry)."""
-        a = self.a.center()
+        a = self.a.center() if parent is None else self.tie["scale"] * parent.a.center()
         if self.lattice_type == "rectangular":
             return Lattice2D(lattice_type="rectangular", a=a, b=1.1 * a, alpha=0.0)
         return Lattice2D(lattice_type=self.lattice_type, a=a, alpha=0.0)
@@ -220,6 +241,14 @@ class SystemSpec:
                     raise ValueError(f"the reference lattice {reference} needs a global angle")
                 if not (lattice.amplitude.is_fixed and lattice.amplitude.value == 1.0):
                     raise ValueError(f"the reference lattice {reference} fixes the gauge: amplitude: {{fixed: 1.0}}")
+            elif lattice.tie is not None:
+                if lattice.tie["to"] not in names or lattice.tie["to"] == lattice.name:
+                    raise ValueError(f"{lattice.name}: tie.to must be another lattice")
+                parent = lattices[names.index(lattice.tie["to"])]
+                if parent.tie is not None:
+                    raise ValueError(f"{lattice.name}: ties to tied lattices are not supported")
+                if lattice.lattice_type == "rectangular" or parent.lattice_type == "rectangular":
+                    raise ValueError(f"{lattice.name}: ties are supported between hexagonal/square lattices only")
             elif lattice.relative_to != reference:
                 raise ValueError(f"{lattice.name}: angle needs `relative_to: {reference}`")
 
@@ -241,7 +270,14 @@ class SystemSpec:
         return cls(order, lattices, reference, s, c, kappa, z, blur, calibration)
 
     def templates(self):
-        return [lattice.template() for lattice in self.lattices]
+        return [lattice.template(self.lattice(lattice.tie["to"]) if lattice.tie else None)
+                for lattice in self.lattices]
+
+    def tied(self):
+        """[(index, parent index, scale, angle)] of the tied (commensurate) lattices."""
+        names = self.names
+        return [(l, names.index(lat.tie["to"]), lat.tie["scale"], lat.tie["angle"])
+                for l, lat in enumerate(self.lattices) if lat.tie is not None]
 
     def structure(self):
         """HarmonicStructure of the stack (independent of the sampled parameters)."""

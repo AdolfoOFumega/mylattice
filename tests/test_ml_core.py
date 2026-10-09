@@ -154,3 +154,47 @@ def test_training_smoke(tmp_path):
     with torch.no_grad():
         prediction = model(batch["real"], batch["fft"])
     assert torch.isfinite(prediction["mu"]).all() and prediction["angle"].shape == (2, 4, 2)
+
+
+def test_superstructure_ties(tmp_path):
+    """A 3x3 CDW tied to NbSe2 follows its parent in sampling, decoding and refinement."""
+    from mylattice.ml.refine import FitVariables
+    raw = yaml.safe_load(open(NIBR2_CONFIG))
+    raw["system"] = {"order": 2, "reference": "NbSe2", "lattices": [
+        {"name": "SnTe", "material": "SnTe", "a": {"rel": 0.1}, "b": {"rel": 0.1},
+         "angle": {"relative_to": "NbSe2", "uniform": [-90, 90]}, "amplitude": {"log_uniform": [0.1, 10]}},
+        {"name": "NbSe2", "material": "NbSe2", "a": {"rel": 0.1}, "angle": {"uniform": [0, 60]},
+         "amplitude": {"fixed": 1.0}},
+        {"name": "CDW", "tie": {"to": "NbSe2", "superstructure": "3x3"}, "amplitude": {"log_uniform": [0.01, 1]}}]}
+    config = MLConfig(raw)
+    ps = ParameterSpace(config.system)
+    assert "a.CDW" not in ps.scalar_names and "A.CDW" in ps.scalar_names
+    assert all("CDW" not in name for name in ps.angle_names)
+    p = ps.sample(16, torch.Generator().manual_seed(0))
+    assert torch.allclose(p["a"][:, 2], 3 * p["a"][:, 1]) and torch.allclose(p["alpha"][:, 2], p["alpha"][:, 1])
+    t = ps.encode(p)
+    vec = torch.stack([torch.cos(t["angle"]), torch.sin(t["angle"])], dim=-1)
+    q = ps.decode(t["scalar"], torch.full_like(t["scalar"], -5.0), vec, torch.full(t["angle"].shape, 50.0))["params"]
+    assert torch.allclose(q["a"][:, 2], 3 * q["a"][:, 1])
+    variables = FitVariables(ps, {k: v[:1] for k, v in p.items()})
+    with torch.no_grad():
+        variables.u["loga"][1] += 1.0                       # move the parent: the CDW follows
+    fit = variables.physical()
+    assert torch.allclose(fit["a"][0, 2], 3 * fit["a"][0, 1])
+    gen = SyntheticGenerator(config)                        # commensurate keys: Hermitian structure
+    assert gen.structure.hermitian
+
+
+def test_svg_image_extraction(tmp_path):
+    import base64
+    import io as stdio
+    from PIL import Image
+    from mylattice.ml.io import extract_svg_images
+    buffer = stdio.BytesIO()
+    Image.fromarray(np.arange(64, dtype=np.uint8).reshape(8, 8)).save(buffer, format="PNG")
+    data = base64.b64encode(buffer.getvalue()).decode()
+    svg = tmp_path / "fig.svg"
+    svg.write_text(f'<svg><image xlink:href="data:image/png;base64,{data[:40]}\n{data[40:]}"/>'
+                   f'<image href="data:image/png;base64,AAAA"/></svg>')
+    out = extract_svg_images(str(svg), str(tmp_path / "out"))
+    assert len(out) == 1 and out[0][1:] == (8, 8)

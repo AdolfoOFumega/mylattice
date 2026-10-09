@@ -118,7 +118,8 @@ def load_image(path, scan_size=None, scale_bar_length=None, colormap="luminance"
     Parameters
     ----------
     path : str
-        PNG/JPG/TIF (rendered image), .npy (height map) or mylattice STM_density.txt.
+        PNG/JPG/TIF (rendered image), .npz (data + dx, y upward, e.g. from `synth`),
+        .npy (height map) or mylattice STM_density.txt.
     scan_size : float, optional
         Width of the full image in Angstrom (before cropping).
     scale_bar_length : float, optional
@@ -148,6 +149,11 @@ def load_image(path, scan_size=None, scale_bar_length=None, colormap="luminance"
             dx = scan_size / data.shape[1]
         else:
             raise ValueError("Rendered images need scan_size or scale_bar_length")
+    elif ext == ".npz":
+        with np.load(path) as f:
+            data = f["data"]
+            dx = float(f["dx"])
+        origin = "lower"
     elif ext == ".npy":
         data = np.load(path)
         if scan_size is None:
@@ -199,6 +205,8 @@ def experiment_image(config, path=None):
     path = path or spec.get("path")
     if not path:
         raise ValueError("No experimental image: set experiment.path or pass a path")
+    if os.path.splitext(path)[1].lower() in (".npz", ".txt"):
+        return load_image(os.path.expandvars(path))
     bar = spec.get("scale_bar", {})
     return load_image(os.path.expandvars(path), scan_size=spec.get("scan_size"),
                       scale_bar_length=bar.get("length_A") if bar else None,

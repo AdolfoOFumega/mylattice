@@ -102,6 +102,16 @@ def evaluate(checkpoint, split="test", n=4096, device=None, out_dir=None, log=pr
     with open(os.path.join(out_dir, f"metrics_{split}.json"), "w") as f:
         json.dump(report, f, indent=1)
     plot_report(out, params, generator.pspace, os.path.join(out_dir, f"scatter_{split}.png"))
+    targets = generator.pspace.encode(params)
+    np.savez_compressed(os.path.join(out_dir, f"predictions_{split}.npz"),
+                        mu=out["mu"].numpy(), logvar=out["logvar"].numpy(), angle=out["angle"].numpy(),
+                        kappa=out["kappa"].numpy(), target_scalar=targets["scalar"].numpy(),
+                        target_angle=targets["angle"].numpy(), scalar_names=np.array(generator.pspace.scalar_names),
+                        angle_names=np.array(generator.pspace.angle_names),
+                        angle_periods=generator.pspace.angle_periods().numpy(),
+                        scalar_mean=generator.pspace.scalar_mean.numpy(), scalar_std=generator.pspace.scalar_std.numpy(),
+                        scalar_log=np.array([prior.is_log for _, prior, _, _ in generator.pspace.scalars]),
+                        white_noise=info.get("white_noise", torch.zeros(0)).numpy())
     log(summary(report))
     return report
 

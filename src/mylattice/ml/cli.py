@@ -199,6 +199,60 @@ def cmd_bench_refine(args):
                        seed=args.seed, out_dir=args.out, log=lambda m: print(m, flush=True))
 
 
+def cmd_synth(args):
+    """A synthetic measurement of known parameters (reference fit or --truth) for inference tests."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from .benchmark import synthetic_measurement
+    from .infer import reference_init
+    from .params import ParameterSpace
+    config = _config(args.config)
+    ps = ParameterSpace(config.system, drift_max=(config.artifacts.get("drift") or {}).get("max", 0.0))
+    if args.truth:
+        with open(args.truth) as f:
+            truth = ps.from_dict(json.load(f))
+    else:
+        truth = reference_init(ps, config)
+    if args.z is not None:
+        truth["z"] = torch.tensor([args.z], dtype=torch.float64)
+    image, true, grid = synthetic_measurement(config, truth, seed=args.seed, noise=args.noise,
+                                              strength=args.strength, clean=args.clean)
+    os.makedirs(args.out, exist_ok=True)
+    np.savez_compressed(os.path.join(args.out, "measurement.npz"), data=image.astype(np.float32), dx=grid.dx)
+    record = ps.to_dict(true)
+    record["grid"] = {"pixels": grid.n, "pixel_size": grid.dx}
+    record["settings"] = {"seed": args.seed, "noise": args.noise, "strength": args.strength, "clean": args.clean}
+    with open(os.path.join(args.out, "truth.json"), "w") as f:
+        json.dump(record, f, indent=1)
+    from .preprocess import Preprocessor
+    pre = Preprocessor(config.image, grid)
+    real, fft = pre(torch.tensor(image[None], dtype=torch.float32))
+    fig, axes = plt.subplots(1, 2, figsize=(10, 5))
+    L = grid.size / 2
+    axes[0].imshow(real[0, 0], origin="lower", cmap="Blues_r", extent=[-L, L, -L, L])
+    axes[1].imshow(fft[0, 0], origin="lower", cmap="inferno", vmin=-1, vmax=6, aspect="equal",
+                   extent=[pre.fft.kx[0], pre.fft.kx[-1], pre.fft.ky[0], pre.fft.ky[-1]])
+    fig.tight_layout()
+    fig.savefig(os.path.join(args.out, "measurement.png"), dpi=90)
+    print(f"wrote {args.out}/measurement.npz and truth.json ({grid}, z = {float(true['z'][0]):.2f} A)")
+
+
+def cmd_noise_sweep(args):
+    from .benchmark import noise_sweep
+    from .infer import reference_init
+    from .params import ParameterSpace
+    from .train import run_dir
+    config = _config(args.config)
+    ps = ParameterSpace(config.system, drift_max=(config.artifacts.get("drift") or {}).get("max", 0.0))
+    truth = reference_init(ps, config)
+    if args.z is not None:
+        truth["z"] = torch.tensor([args.z], dtype=torch.float64)
+    checkpoints = args.checkpoint or [os.path.join(run_dir(config), "best.pt")]
+    noise_sweep(config, checkpoints, truth, args.levels, n=args.n, refine_n=args.refine_n,
+                iterations=args.iterations, device=args.device, out_dir=args.out, log=lambda m: print(m, flush=True))
+
+
 def cmd_refine(args):
     from .infer import run_inference
     run_inference(args, use_network=False)
@@ -273,6 +327,29 @@ def main(argv=None):
     p.add_argument("--out", default="bench_refine")
     p.set_defaults(func=cmd_bench_refine)
 
+    p = sub.add_parser("synth", help="synthetic measurement of known parameters (for inference tests)")
+    p.add_argument("config")
+    p.add_argument("--truth", help="parameters (fit.json format); default: the reference fit")
+    p.add_argument("--z", type=float, help="override the vacuum-decay distance of the truth")
+    p.add_argument("--noise", type=float, help="fixed white-noise level (clean-image std units)")
+    p.add_argument("--strength", type=float, default=1.0)
+    p.add_argument("--clean", action="store_true")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out", default="synthetic")
+    p.set_defaults(func=cmd_synth)
+
+    p = sub.add_parser("noise-sweep", help="network (+ refinement) errors vs noise level at the reference fit")
+    p.add_argument("config")
+    p.add_argument("--checkpoint", nargs="*")
+    p.add_argument("--levels", type=float, nargs="+", default=[0.05, 0.1, 0.2, 0.4, 0.8, 1.6])
+    p.add_argument("--z", type=float)
+    p.add_argument("--n", type=int, default=200)
+    p.add_argument("--refine-n", type=int, default=10)
+    p.add_argument("--iterations", type=int, default=300)
+    p.add_argument("--device", default="cpu")
+    p.add_argument("--out", default="noise_sweep")
+    p.set_defaults(func=cmd_noise_sweep)
+
     for name, func, helptext in (("refine", cmd_refine, "fit an experimental image starting from a manual fit"),
                                  ("infer", cmd_infer, "NN prediction (+ refinement) of an experimental image")):
         p = sub.add_parser(name, help=helptext)
@@ -280,6 +357,7 @@ def main(argv=None):
         p.add_argument("--image")
         p.add_argument("--checkpoint", nargs="*", help="best.pt of one or more runs (ensemble)")
         p.add_argument("--init", default="reference", help="reference (manual fit) or a fit.json")
+        p.add_argument("--truth", help="true parameters (truth.json of `synth`): report the errors")
         p.add_argument("--no-refine", action="store_true")
         p.add_argument("--iterations", type=int, default=600)
         p.add_argument("--out", default="inference")

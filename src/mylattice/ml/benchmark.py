@@ -74,3 +74,117 @@ def refine_convergence(config, truth, n=50, iterations=400, strength=0.6, seed=0
             json.dump(summary, f, indent=1)
     log(f"convergence rate {rate:.2f} over {n} perturbed starts")
     return summary
+
+
+def synthetic_measurement(config, truth, seed=0, noise=None, strength=1.0, clean=False, drift_scale=1.0):
+    """
+    A synthetic "measurement" of known parameters: random registry and drift, STM artifacts.
+
+    noise : float, optional
+        Fix the white-noise level (units of the clean-image std) instead of sampling it.
+    Returns (image (n, n) array, true parameters with the sampled registry/drift, grid).
+    """
+    import copy
+    gen = SyntheticGenerator(config, "cpu")
+    ps = gen.pspace
+    g = torch.Generator().manual_seed(int(seed))
+    true = {k: v.clone() for k, v in truth.items()}
+    sample = ps.sample(1, g)
+    true["frac"] = sample["frac"]
+    true["drift"] = sample["drift"] * drift_scale
+    with torch.no_grad():
+        if clean:
+            image = gen.render_clean(true, out_dtype=torch.float64)[0]
+        else:
+            if noise is not None:
+                spec = copy.deepcopy(config.artifacts)
+                spec["white_noise"] = dict(spec.get("white_noise", {}), std=[float(noise), float(noise)])
+                gen.artifacts.spec = spec
+            image = gen.render(true, g, strength=strength)[0][0]
+    return image.double().numpy(), true, gen.grid
+
+
+def noise_sweep(config, checkpoints, truth, levels, n=200, refine_n=10, iterations=300, seed=0,
+                device="cpu", out_dir=None, log=print):
+    """
+    Errors of the network (and of network + refinement) vs the white-noise level, at fixed true
+    parameters with random registry and drift. Only white noise is added (other artifacts off),
+    in units of the std of the clean image (SNR = 1 / noise).
+    """
+    from .infer import compare_with_truth, load_ensemble, predict_ensemble
+    from .config import MLConfig
+    ensemble = load_ensemble(checkpoints, device, log=log)
+    raw = dict(config.raw)
+    raw["artifacts"] = {"drift": (config.artifacts.get("drift") or {})}
+    gen = SyntheticGenerator(MLConfig(raw, path=config.path), "cpu")
+    ps = gen.pspace
+    results = []
+    for k, level in enumerate(levels):
+        g = torch.Generator().manual_seed(int(seed) * 1000 + k)
+        params = {key: value.repeat(n, *([1] * (value.dim() - 1))) for key, value in truth.items()}
+        sample = ps.sample(n, g)
+        params["frac"], params["drift"] = sample["frac"], sample["drift"]
+        gen.artifacts.spec = {"white_noise": {"std": [float(level), float(level)]}}
+        with torch.no_grad():
+            images, _ = gen.render(params, g)
+        decoded = predict_ensemble(ensemble, images)
+        nn_rows = [compare_with_truth(ps, decoded["params"], {key: v[i:i + 1] for key, v in params.items()}, i)
+                   for i in range(n)]
+        refined_rows = []
+        for i in range(min(refine_n, n)):
+            refiner = Refiner(gen, images[i].double().numpy())
+            start = {key: v[i:i + 1].clone() for key, v in decoded["params"].items()}
+            variables = FitVariables(ps, start)
+            refiner.register(variables)
+            refiner.fit(variables, iterations=iterations, log=lambda m: None)
+            fit = {key: v.detach() for key, v in variables.physical().items()}
+            refined_rows.append(compare_with_truth(ps, fit, {key: v[i:i + 1] for key, v in params.items()}))
+        entry = {"noise": float(level), "network": _median_errors(nn_rows), "refined": _median_errors(refined_rows)}
+        results.append(entry)
+        log(f"  noise {level:6.3f}: network " + ", ".join(f"{k} {v:.3g}" for k, v in entry["network"].items())
+            + ("\n                 refined " + ", ".join(f"{k} {v:.3g}" for k, v in entry["refined"].items())
+               if refined_rows else ""))
+    summary = {"levels": [float(v) for v in levels], "n": n, "refine_n": refine_n, "results": results}
+    if out_dir:
+        os.makedirs(out_dir, exist_ok=True)
+        with open(os.path.join(out_dir, "noise_sweep.json"), "w") as f:
+            json.dump(summary, f, indent=1)
+        plot_noise_sweep(summary, os.path.join(out_dir, "noise_sweep.png"))
+    return summary
+
+
+def _median_errors(rows):
+    """Median absolute error of every parameter over a list of compare_with_truth rows."""
+    if not rows:
+        return {}
+    out = {}
+    for name in rows[0]:
+        key = next(k for k in ("rel_err", "err_deg", "abs_err") if k in rows[0][name])
+        values = [abs(r[name][key]) for r in rows if r[name][key] is not None]
+        if values:
+            out[name] = float(np.median(values))
+    return out
+
+
+def plot_noise_sweep(summary, path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    levels = summary["levels"]
+    names = list(summary["results"][0]["network"])
+    cols = 4
+    rows = int(math.ceil(len(names) / cols))
+    fig, axes = plt.subplots(rows, cols, figsize=(3.4 * cols, 2.8 * rows), squeeze=False)
+    for ax, name in zip(axes.flat, names):
+        for kind, style in (("network", "o-"), ("refined", "s--")):
+            values = [r[kind].get(name) for r in summary["results"]]
+            if all(v is not None for v in values):
+                ax.loglog(levels, values, style, label=kind)
+        ax.set_title(name, fontsize=9)
+        ax.set_xlabel("noise / signal std")
+    axes.flat[0].legend(fontsize=7)
+    for ax in axes.flat[len(names):]:
+        ax.axis("off")
+    fig.tight_layout()
+    fig.savefig(path, dpi=110)
+    plt.close(fig)

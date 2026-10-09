@@ -13,18 +13,28 @@ from .reconstruct import comparison_figure, export_script, image_metrics
 from .refine import FitVariables, Refiner
 
 
-def network_estimate(checkpoints, stm_image, log=print):
-    """Ensemble prediction (mixture of the members) for one STMImage, resampled to each training grid."""
-    from .evaluate import apply_calibration
-    from .train import load_model, predict
-    outs, pspace = [], None
+def load_ensemble(checkpoints, device="cpu", log=print):
+    """[(model, config, generator, state)] of one or more checkpoints (same config)."""
+    from .train import load_model
+    ensemble = []
     for path in checkpoints:
-        model, config, gen, state = load_model(path, "cpu")
-        image = to_grid(stm_image, gen.grid)
-        out = predict(model, gen, torch.tensor(image[None].copy(), dtype=torch.float32))
+        ensemble.append(load_model(path, device))
+        log(f"  network {path}: step {ensemble[-1][3].get('step')}")
+    return ensemble
+
+
+def predict_ensemble(ensemble, images, batch_size=64):
+    """
+    Decoded predictions (mixture of the members, calibrated) for images (N, n, n) on the training grid.
+    """
+    from .evaluate import apply_calibration
+    from .train import amp_dtype_for, predict
+    outs = []
+    for model, config, gen, state in ensemble:
+        out = predict(model, gen, torch.as_tensor(images, dtype=torch.float32), batch_size=batch_size,
+                      amp_dtype=amp_dtype_for(gen.device))
         outs.append(apply_calibration(out, state.get("calibration")))
-        pspace = gen.pspace
-        log(f"  network {path}: step {state.get('step')}")
+    pspace = ensemble[0][2].pspace
     mu = torch.stack([o["mu"] for o in outs])
     var = torch.stack([torch.exp(o["logvar"]) for o in outs]).mean(0) + mu.var(0, unbiased=False)
     unit = torch.stack([o["angle"] / o["angle"].norm(dim=-1, keepdim=True) for o in outs])
@@ -33,6 +43,52 @@ def network_estimate(checkpoints, stm_image, log=print):
     kappa = 1.0 / (torch.stack([1.0 / o["kappa"] for o in outs]).mean(0) + 2 * (1 - R))
     aux = torch.stack([o["aux_mu"] for o in outs]).mean(0)
     return pspace.decode(mu.mean(0), torch.log(var), resultant, kappa, aux)
+
+
+def network_estimate(checkpoints, stm_image, log=print):
+    """Ensemble prediction for one STMImage, resampled to the training grid."""
+    ensemble = load_ensemble(checkpoints, "cpu", log=log)
+    image = to_grid(stm_image, ensemble[0][2].grid)
+    return predict_ensemble(ensemble, image[None])
+
+
+def compare_with_truth(pspace, params, truth, i=0):
+    """Errors of a parameter set against the truth: relative (a, A, s, c), degrees (angles), Angstrom (z)."""
+    rows = {}
+    ref = pspace.ref
+    for l, lat in enumerate(pspace.system.lattices):
+        t, f = float(truth["a"][0, l]), float(params["a"][i, l])
+        rows[f"a.{lat.name}"] = {"true": t, "fit": f, "rel_err": f / t - 1}
+        t, f = float(truth["alpha"][0, l]), float(params["alpha"][i, l])
+        err = (f - t + 0.5 * lat.period) % lat.period - 0.5 * lat.period
+        rows[f"angle.{lat.name}"] = {"true": t, "fit": t + err, "err_deg": err}
+        if l != ref:
+            t, f = float(truth["A"][0, l]), float(params["A"][i, l])
+            rows[f"A.{lat.name}"] = {"true": t, "fit": f, "rel_err": f / t - 1}
+            twist_t = float(truth["alpha"][0, l] - truth["alpha"][0, ref])
+            twist_f = float(params["alpha"][i, l] - params["alpha"][i, ref])
+            err = (twist_f - twist_t + 0.5 * lat.period) % lat.period - 0.5 * lat.period
+            rows[f"twist.{lat.name}"] = {"true": twist_t, "fit": twist_t + err, "err_deg": err}
+    for n in range(2, pspace.N + 1):
+        for key in ("s", "c"):
+            t, f = float(truth[key][0, n - 1]), float(params[key][i, n - 1])
+            rows[f"{key}{n}"] = {"true": t, "fit": f, "rel_err": f / t - 1 if t else None}
+    t, f = float(truth["z"][0]), float(params["z"][i])
+    rows["z"] = {"true": t, "fit": f, "abs_err": f - t}
+    return rows
+
+
+def format_comparison(rows):
+    lines = [f"  {'parameter':12s} {'true':>10s} {'fit':>10s}   error"]
+    for name, r in rows.items():
+        if "rel_err" in r:
+            err = "-" if r["rel_err"] is None else f"{100 * r['rel_err']:+.3f} %"
+        elif "err_deg" in r:
+            err = f"{r['err_deg']:+.4f} deg"
+        else:
+            err = f"{r['abs_err']:+.4f} A"
+        lines.append(f"  {name:12s} {r['true']:10.5g} {r['fit']:10.5g}   {err}")
+    return "\n".join(lines)
 
 
 def reference_init(pspace, config):
@@ -53,6 +109,10 @@ def run_inference(args, use_network=True, log=print):
     image = experiment_image(config, args.image)
     exp = to_grid(image, gen.grid)
     os.makedirs(args.out, exist_ok=True)
+    truth = None
+    if getattr(args, "truth", None):
+        with open(args.truth) as f:
+            truth = pspace.from_dict(json.load(f))
     report = {"image": {k: v for k, v in image.meta.items() if k != "scale_bar"},
               "pixel_size_image": image.dx, "grid": {"pixels": gen.grid.n, "pixel_size": gen.grid.dx}}
     log(f"{image} -> {gen.grid} ({gen.grid.size:.1f} A)")
@@ -68,6 +128,9 @@ def run_inference(args, use_network=True, log=print):
             "angle": {k: {"value": float(v[0][0]), "std": float(v[1][0])} for k, v in decoded["angle"].items()},
             "aux": {k: float(v[0]) for k, v in decoded["aux"].items()}}
         source = "network"
+        if truth is not None:
+            report["truth_comparison_network"] = compare_with_truth(pspace, init, truth)
+            log("network estimate vs truth:\n" + format_comparison(report["truth_comparison_network"]))
     elif args.init == "reference":
         init = reference_init(pspace, config)
         source = "reference fit"
@@ -96,6 +159,9 @@ def run_inference(args, use_network=True, log=print):
     fit = pspace.to_dict(final)
     derived = {k: float(v[0]) for k, v in pspace.derived(final).items()}
     uncertainties = refiner.laplace(variables) if not args.no_refine else {}
+    if truth is not None:
+        report["truth_comparison"] = compare_with_truth(pspace, final, truth)
+        log("refined fit vs truth:\n" + format_comparison(report["truth_comparison"]))
     report["fit"] = fit
     report["derived"] = derived
     report["laplace_std"] = uncertainties

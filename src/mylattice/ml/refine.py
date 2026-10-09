@@ -223,7 +223,7 @@ class Refiner:
             variables.u["frac"].zero_()
         return score
 
-    def fit(self, variables, iterations=600, log=print):
+    def fit(self, variables, iterations=600, lbfgs_steps=8, log=print):
         history = []
         for stage in STAGES:
             steps = max(1, int(stage["steps"] * iterations))
@@ -241,6 +241,22 @@ class Refiner:
                 scheduler.step()
             history.append((stage["name"], float(loss.detach())))
             log(f"  stage {stage['name']:10s} loss {float(loss.detach()):.4f}")
+        if lbfgs_steps:
+            # quasi-Newton polish of all variables: converges along the flat (amplitude) directions
+            params = variables.parameters(list(STEP))
+            optimizer = torch.optim.LBFGS(params, lr=1.0, max_iter=20, history_size=20,
+                                          line_search_fn="strong_wolfe")
+
+            def closure():
+                optimizer.zero_grad()
+                loss = self.loss(variables, "both", 0.5)
+                loss.backward()
+                return loss
+
+            for _ in range(lbfgs_steps):
+                loss = optimizer.step(closure)
+            history.append(("lbfgs", float(loss.detach())))
+            log(f"  stage {'lbfgs':10s} loss {float(loss.detach()):.4f}")
         return history
 
     def laplace(self, variables):

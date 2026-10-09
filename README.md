@@ -108,6 +108,8 @@ distance z, such that mylattice reconstructs the image and its FFT.
 ```bash
 export PYTHONPATH=/path/to/mylattice/src
 CFG=examples/ml/nibr2_hopg/nibr2_hopg_stripe_o3.yaml
+python -m mylattice.ml init-config --name myfilm --lattice NiBr2 --lattice graphite --stripe 15-45 \
+    --image scan.png --scale-bar 50 --pixel-size 0.5 --out myfilm.yaml     # config from the database
 python -m mylattice.ml check-config $CFG            # priors, harmonic structure, reference fit
 python -m mylattice.ml prior-check $CFG             # synthetic samples next to the experiment
 python -m mylattice.ml refine $CFG --init reference --out out_refine     # CPU, ~30 s

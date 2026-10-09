@@ -1,9 +1,10 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.ndimage import gaussian_filter
-from numba import njit
-from itertools import product
 from . import windows_fft
+from .spectral import (HarmonicStructure, Spectrum, exponent_tuples, included_orders,
+                       reciprocal_indices, fractional_basis, vacuum_decay_factor,
+                       gaussian_blur_factor)
 
 
 
@@ -167,7 +168,7 @@ class Lattice2D:
         """Compute reciprocal lattice vectors."""
         a1 = np.array(a1, dtype=float)
         a2 = np.array(a2, dtype=float)
-        area = np.cross(a1, a2)
+        area = a1[0] * a2[1] - a1[1] * a2[0]
 
         if np.abs(area) < tol:
             raise ValueError(
@@ -250,29 +251,128 @@ class Lattice2D:
             shell_tolerance = self.shell_tolerance
 
         shells = self.get_reciprocal_shells(
-            num_shells=num_shells,
+            num_shells=1,
             max_index=max_index,
             shell_tolerance=shell_tolerance
         )
         return shells[0] if shells else []
 
 
+def _resolve_factors(order, self_factors, cross_factors):
+    """Default self/cross factors and the length checks of get_density."""
+    if self_factors is None:
+        self_factors = [1.0] + [0.0] * (order - 1)
+    if cross_factors is None:
+        cross_factors = [0.0] + [1.0] * (order - 1)
+    if len(self_factors) < order:
+        raise ValueError("self_factors must have at least `order` entries.")
+    if len(cross_factors) < order:
+        raise ValueError("cross_factors must have at least `order` entries.")
+    return self_factors, cross_factors
 
-def exponent_tuples(n, n_lattices):
-    """
-    Generate all exponent tuples (a1, a2, ..., aN)
-    such that a1 + a2 + ... + aN = n.
-    """
-    for exps in product(range(n + 1), repeat=n_lattices):
-        if sum(exps) == n:
-            yield exps
-        
+
+def _resolve_method(method, vacuum_decay, spectral_sigma):
+    """Choose between the exact harmonic spectrum and the legacy real-space products."""
+    damped = bool(vacuum_decay) or bool(spectral_sigma)
+    if method == "auto":
+        return "spectral" if damped else "realspace"
+    if method == "realspace":
+        if damped:
+            raise ValueError(
+                "vacuum_decay and spectral_sigma act on the exact harmonic spectrum: use "
+                "method='spectral' (or 'auto'), or set vacuum_decay=False for the legacy calculation."
+            )
+        return "realspace"
+    if method == "spectral":
+        return "spectral"
+    raise ValueError(f"Unknown method {method!r}: use 'auto', 'spectral' or 'realspace'.")
+
+
+def _normalize_minmax(density):
+    """Normalize a map to [0, 1] (same two steps as the original get_density)."""
+    density = density - np.min(density)
+    density = density / np.max(density)
+    return density
+
+
+def _realspace_density(lattices, intensity, X, Y, high_order, order, unique_order,
+                       self_factors, cross_factors, frac_shifts=None):
+    """Density from real-space products of the plane-wave fields (original algorithm)."""
+    density = np.zeros_like(X, dtype=np.complex128)
+
+    # Store one plane-wave field per lattice
+    PW_lattices = []
+
+    for i, lattice in enumerate(lattices):
+        intensity_factor = intensity[i]
+        PW_i = np.zeros_like(X, dtype=np.complex128)
+
+        basis = lattice.basis
+        if frac_shifts is not None:
+            f1, f2 = np.asarray(frac_shifts, dtype=float).reshape(-1, 2)[i]
+            shift = f1 * np.asarray(lattice.a1) + f2 * np.asarray(lattice.a2)
+            basis = [np.asarray(ba) + shift for ba in lattice.basis]
+
+        for k in lattice.reciprocal_neighbors:
+            for basis_atom in basis:
+                PW_i += intensity_factor * 0.5 * np.exp(1j * (k[0] * (X - basis_atom[0])+ k[1] * (Y - basis_atom[1])))
+
+        PW_lattices.append(PW_i)
+
+    # Order 1: independent lattice contributions
+    density += self_factors[0] * sum(PW_lattices)
+
+    # Higher-order terms
+    if high_order is True and order >= 2:
+
+        if unique_order is False:
+            orders_to_include = range(2, order + 1)
+        else:
+            orders_to_include = [order]
+
+        n_lattices = len(PW_lattices)
+
+        for n in orders_to_include:
+
+            self_term = np.zeros_like(X, dtype=np.complex128)
+            cross_term = np.zeros_like(X, dtype=np.complex128)
+
+            for exps in exponent_tuples(n, n_lattices):
+
+                active_lattices = sum(e > 0 for e in exps)
+
+                term = np.ones_like(X, dtype=np.complex128)
+
+                for PW_i, power in zip(PW_lattices, exps):
+                    if power > 0:
+                        term *= PW_i ** power
+
+                if active_lattices == 1:
+                    self_term += term
+                else:
+                    cross_term += term
+
+            density += self_factors[n - 1] * self_term
+            density += cross_factors[n - 1] * cross_term
+
+    density = density.real
+
+    # Normalize density to [0, 1]
+    return _normalize_minmax(density)
+
+
+HARMONIC_MARKERS = {2: "s", 3: "^", 4: "D", 5: "p", 6: "h"}
+
+
 class MultiLattice:
     def __init__(self, lattices, intensity=None):
         """Combine multiple lattices with given intensity factors."""
         self.lattices = lattices
-        self.intensity = intensity if intensity else [1.0] * len(lattices)
+        if intensity is None or len(intensity) == 0:
+            intensity = [1.0] * len(lattices)
+        self.intensity = intensity
         self.harmonic_components = self.collect_harmonic_components()
+        self._structures = {}
 
     def collect_harmonic_components(self):
         """Collect all first-neighbor wavevectors from each lattice."""
@@ -280,8 +380,8 @@ class MultiLattice:
         for lattice in self.lattices:
             harmonic_vectors.append(lattice.reciprocal_neighbors)
         return harmonic_vectors
-    
-    
+
+
     def plot_harmonic_components(self):
         """Plot harmonic components in reciprocal space."""
         plt.figure(figsize=(7, 7))
@@ -300,206 +400,311 @@ class MultiLattice:
         plt.title("Harmonic Components in Reciprocal Space")
         plt.legend()
         plt.show()
-        
-        
-    def get_density(self, grid_size=500,scan_area=200,gaussian_smearing=False,sigma=0.5,high_order=True,order=2,unique_order=False,self_factors=None,cross_factors=None,plot_density=True,cmap="copper", get_FFT=False,use_window=False, window="circular", wind_alpha=0.3, window_energy_normalize=True):
-        """Get the electronic density formed by the multilattice structure."""
+
+    def reciprocal_vectors(self):
+        """Reciprocal bases of the lattices, array (L, 2, 2) with [l, j] = b_j of lattice l."""
+        return np.array([[lattice.b1, lattice.b2] for lattice in self.lattices], dtype=float)
+
+    def harmonic_structure(self, max_order):
+        """
+        Parameter-independent HarmonicStructure of the lattice stack up to max_order.
+
+        Cached: it only changes with the lattice types (integer index sets of the
+        reciprocal_neighbors and fractional bases), not with a, b, alpha or amplitudes.
+        """
+        index_sets = [reciprocal_indices(lattice) for lattice in self.lattices]
+        frac_bases = [fractional_basis(lattice) for lattice in self.lattices]
+        key = (int(max_order),
+               tuple(n.tobytes() for n in index_sets),
+               tuple(np.round(f, 12).tobytes() for f in frac_bases))
+        if key not in self._structures:
+            self._structures[key] = HarmonicStructure(index_sets, frac_bases, max_order)
+        return self._structures[key]
+
+    def compute_spectrum(self, order=2, high_order=True, unique_order=False, self_factors=None,
+                         cross_factors=None, vacuum_decay=True, z_tip=2.0, kappa=None,
+                         work_function=4.5, spectral_sigma=None, frac_shifts=None):
+        """
+        Exact list of the Fourier components of the density (see mylattice.spectral).
+
+        Parameters are those of compute_density. Returns a Spectrum whose coefficients
+        include the vacuum decay D(|q|) and the spectral blur, evaluated at the true
+        wavevector q = sum G of every harmonic.
+        """
+        self_factors, cross_factors = _resolve_factors(order, self_factors, cross_factors)
+        orders = included_orders(order, high_order, unique_order)
+        structure = self.harmonic_structure(max(orders))
+        weights = structure.tuple_weights(self.intensity, self_factors, cross_factors, orders)
+        coef_bare = structure.coefficients(weights, frac_shifts)
+        q = structure.wavevectors(self.reciprocal_vectors())
+        q_abs = np.hypot(q[:, 0], q[:, 1])
+        damping = np.ones(len(q_abs))
+        if vacuum_decay:
+            damping = damping * vacuum_decay_factor(q_abs, z_tip, kappa=kappa, work_function=work_function)
+        if spectral_sigma:
+            damping = damping * gaussian_blur_factor(q_abs, spectral_sigma)
+        return Spectrum(structure.keys, q, coef_bare * damping, coef_bare, damping,
+                        structure.effective_orders(weights), structure.key_lattice_mask,
+                        structure.is_dc, structure.half, structure.hermitian)
+
+    def compute_density(self, grid_size=500, scan_area=200, gaussian_smearing=False, sigma=0.5,
+                        high_order=True, order=2, unique_order=False, self_factors=None,
+                        cross_factors=None, method="auto", vacuum_decay=True, z_tip=2.0, kappa=None,
+                        work_function=4.5, spectral_sigma=None, frac_shifts=None, prune_tol=None,
+                        return_spectrum=False):
+        """
+        Density map of the multilattice structure, without writing files or plotting.
+
+        Parameters
+        ----------
+        grid_size : int
+            Number of points per side of the square map.
+        scan_area : float
+            Side of the map in Angstrom; x = y = linspace(-scan_area/2, scan_area/2, grid_size).
+        gaussian_smearing : bool
+            Apply scipy.ndimage.gaussian_filter to the normalized map (legacy smoothing).
+        sigma : float
+            Width of that Gaussian filter in pixels.
+        high_order, order, unique_order : bool, int, bool
+            Orders included: 1, plus 2..order (only `order` if unique_order).
+        self_factors, cross_factors : list of float
+            s_n and c_n of every order (at least `order` entries each).
+        method : str
+            'auto' (exact spectrum when vacuum_decay or spectral_sigma is used, real-space
+            products otherwise), 'spectral' or 'realspace'.
+        vacuum_decay : bool
+            Attenuate every harmonic by the Tersoff-Hamann factor
+            D(q) = exp(-z_tip (sqrt(4 kappa^2 + q^2) - 2 kappa)) of its true wavevector q
+            (see mylattice.spectral.vacuum_decay_factor). False reproduces the original
+            mylattice density.
+        z_tip : float
+            Effective tip-sample distance in Angstrom.
+        kappa : float, optional
+            Wavefunction decay constant in 1/Angstrom (default from work_function).
+        work_function : float
+            Barrier height in eV (4.5 eV gives kappa = 1.087 1/Angstrom).
+        spectral_sigma : float, optional
+            Exact Gaussian blur exp(-sigma^2 q^2 / 2) with sigma in Angstrom.
+        frac_shifts : array (L, 2), optional
+            Translation of every lattice in its fractional coordinates.
+        prune_tol : float, optional
+            Drop components weaker than prune_tol times the strongest one. Default:
+            exact (0) without damping, 1e-10 with vacuum decay or spectral blur.
+        return_spectrum : bool
+            Also return the Spectrum (None for the real-space method).
+
+        Returns
+        -------
+        density : 2D array
+            Map normalized to [0, 1]; density[j, i] is the value at (x[i], y[j]).
+        x, y : 1D arrays
+        spectrum : Spectrum or None
+            Only when return_spectrum is True.
+        """
         x = np.linspace(-scan_area/2, scan_area/2, grid_size)
         y = np.linspace(-scan_area/2, scan_area/2, grid_size)
-        X, Y = np.meshgrid(x, y)
-        
-        # Default factors
-        if self_factors is None:
-            self_factors = [1.0] + [0.0] * (order - 1)
+        self_factors, cross_factors = _resolve_factors(order, self_factors, cross_factors)
+        method = _resolve_method(method, vacuum_decay, spectral_sigma)
 
-        if cross_factors is None:
-            cross_factors = [0.0] + [1.0] * (order - 1)
+        spectrum = None
+        if method == "realspace":
+            X, Y = np.meshgrid(x, y)
+            density = _realspace_density(self.lattices, self.intensity, X, Y, high_order, order,
+                                         unique_order, self_factors, cross_factors, frac_shifts)
+        else:
+            spectrum = self.compute_spectrum(order=order, high_order=high_order, unique_order=unique_order,
+                                             self_factors=self_factors, cross_factors=cross_factors,
+                                             vacuum_decay=vacuum_decay, z_tip=z_tip, kappa=kappa,
+                                             work_function=work_function, spectral_sigma=spectral_sigma,
+                                             frac_shifts=frac_shifts)
+            if prune_tol is None:
+                prune_tol = 1e-10 if (vacuum_decay or spectral_sigma) else 0.0
+            density = _normalize_minmax(spectrum.evaluate(x, y, prune_tol=prune_tol))
 
-        # Safety check
-        if len(self_factors) < order:
-            raise ValueError("self_factors must have at least `order` entries.")
-
-        if len(cross_factors) < order:
-            raise ValueError("cross_factors must have at least `order` entries.")
-        
-
-        density = np.zeros_like(X, dtype=np.complex128)
-        
-        
-        PWs = np.zeros_like(X, dtype=np.complex128)
-       
-        # Store one plane-wave field per lattice
-        PW_lattices = []
-
-        for i, lattice in enumerate(self.lattices):
-            intensity_factor = self.intensity[i]
-            PW_i = np.zeros_like(X, dtype=np.complex128)
-
-            for k in lattice.reciprocal_neighbors:
-                for basis_atom in lattice.basis:
-                    PW_i += intensity_factor * 0.5 * np.exp(1j * (k[0] * (X - basis_atom[0])+ k[1] * (Y - basis_atom[1])))
-
-            PW_lattices.append(PW_i)
-
-        # Order 1: independent lattice contributions
-        density += self_factors[0] * sum(PW_lattices)
- 
-        # Higher-order terms
-        if high_order is True and order >= 2:
-
-            if unique_order is False:
-                orders_to_include = range(2, order + 1)
-            else:
-                orders_to_include = [order]
-
-            n_lattices = len(PW_lattices)
-
-            for n in orders_to_include:
-
-                self_term = np.zeros_like(X, dtype=np.complex128)
-                cross_term = np.zeros_like(X, dtype=np.complex128)
-
-                for exps in exponent_tuples(n, n_lattices):
-
-                    active_lattices = sum(e > 0 for e in exps)
-
-                    term = np.ones_like(X, dtype=np.complex128)
-
-                    for PW_i, power in zip(PW_lattices, exps):
-                        if power > 0:
-                            term *= PW_i ** power
-
-                    if active_lattices == 1:
-                        self_term += term
-                    else:
-                        cross_term += term
-
-                density += self_factors[n - 1] * self_term
-                density += cross_factors[n - 1] * cross_term 
- 
- 
-        density = density.real
-
-        # Normalize density to [0, 1]
-        density = density - np.min(density)
-        density = density / np.max(density)
-        
-        
-        
         # Apply Gaussian filter (convolution)
         if gaussian_smearing is True:
-           #sigma == Standard deviation for Gaussian kernel
-           density_smooth = gaussian_filter(density, sigma=sigma)
-           density_smooth = density_smooth-np.min(density_smooth)
-           density_smooth = density_smooth/np.max(density_smooth)
-             
-        else:
-           density_smooth = density
-           
-           
-        # --- Save density x-y map ---
+            #sigma == Standard deviation for Gaussian kernel
+            density = gaussian_filter(density, sigma=sigma)
+            density = _normalize_minmax(density)
 
-        density_flat = density_smooth.flatten()
-        x_flat = X.flatten()
-        y_flat = Y.flatten()
-        data_to_save = np.column_stack((x_flat, y_flat, density_flat))
-        np.savetxt(f"STM_density.txt", data_to_save, header="x\ty\tdensity", fmt="%.6e", delimiter="\t")
-        
-        
-        if plot_density is True: 
+        if return_spectrum:
+            return density, x, y, spectrum
+        return density, x, y
+
+    def compute_fft(self, density, x, use_window=False, window="circular", wind_alpha=0.3,
+                    window_energy_normalize=True):
+        """Windowed FFT magnitude of a density map: (magnitude, kx, ky), see windows_fft.density_fft."""
+        return windows_fft.density_fft(density, x, use_window=use_window, window=window,
+                                       wind_alpha=wind_alpha, window_energy_normalize=window_energy_normalize)
+
+    def get_density(self, grid_size=500,scan_area=200,gaussian_smearing=False,sigma=0.5,high_order=True,order=2,unique_order=False,self_factors=None,cross_factors=None,plot_density=True,cmap="copper", get_FFT=False,use_window=False, window="circular", wind_alpha=0.3, window_energy_normalize=True,
+                    method="auto", vacuum_decay=True, z_tip=2.0, kappa=None, work_function=4.5,
+                    spectral_sigma=None, prune_tol=None, save_txt=True, fft_txt_kspace=False, show=True,
+                    mark_orders=None, mark_threshold=1e-2, return_arrays=False):
+        """
+        Get the electronic density formed by the multilattice structure.
+
+        Computes the density (see compute_density for the physics parameters), writes
+        STM_density.txt, plots it and, with get_FFT, computes, writes and plots its FFT.
+
+        Parameters
+        ----------
+        grid_size, scan_area, gaussian_smearing, sigma, high_order, order, unique_order,
+        self_factors, cross_factors, method, vacuum_decay, z_tip, kappa, work_function,
+        spectral_sigma, prune_tol :
+            See compute_density. By default the vacuum decay is on (z_tip = 2 Angstrom);
+            vacuum_decay=False reproduces the original (paper) calculation exactly.
+        plot_density : bool
+            Plot the density map.
+        cmap : str
+            Colormap of the density plot.
+        get_FFT : bool
+            Compute, save and plot the FFT of the density.
+        use_window, window, wind_alpha, window_energy_normalize :
+            FFT window (see windows_fft.density_fft).
+        save_txt : bool
+            Write STM_density.txt (and STM_FFT.txt, reciprocal_neighbors.txt with get_FFT).
+        fft_txt_kspace : bool
+            Write the true kx, ky (1/Angstrom) in the first two columns of STM_FFT.txt.
+            The default (False) keeps the original file, whose first two columns hold
+            the real-space x, y grid.
+        show : bool
+            Call plt.show() after plotting.
+        mark_orders : int or True, optional
+            Also mark the harmonics of orders 2..mark_orders (True: up to `order`) on the
+            FFT plot, from the exact spectrum, and write harmonic_peaks.txt.
+        mark_threshold : float
+            Only mark harmonics with an amplitude above mark_threshold times the strongest one.
+        return_arrays : bool
+            Return (density, X, Y, magnitude, kx, ky); the FFT entries are None without get_FFT.
+        """
+        density_smooth, x, y, spectrum = self.compute_density(
+            grid_size=grid_size, scan_area=scan_area, gaussian_smearing=gaussian_smearing, sigma=sigma,
+            high_order=high_order, order=order, unique_order=unique_order, self_factors=self_factors,
+            cross_factors=cross_factors, method=method, vacuum_decay=vacuum_decay, z_tip=z_tip,
+            kappa=kappa, work_function=work_function, spectral_sigma=spectral_sigma,
+            prune_tol=prune_tol, return_spectrum=True)
+        X, Y = np.meshgrid(x, y)
+
+        title = "Electronic Density from MultiLattice Structure"
+        if vacuum_decay:
+            title += f" (vacuum decay, z = {z_tip:g} Ang)"
+
+        # --- Save density x-y map ---
+        if save_txt:
+            density_flat = density_smooth.flatten()
+            x_flat = X.flatten()
+            y_flat = Y.flatten()
+            data_to_save = np.column_stack((x_flat, y_flat, density_flat))
+            np.savetxt(f"STM_density.txt", data_to_save, header="x\ty\tdensity", fmt="%.6e", delimiter="\t")
+
+
+        if plot_density is True:
            plt.figure(figsize=(7, 7))
            plt.contourf(X, Y, density_smooth, levels=50, cmap=cmap)
            plt.colorbar(label="Density")
            plt.xlabel("x (Ang)")
            plt.ylabel("y (Ang)")
-           plt.title("Electronic Density from MultiLattice Structure")
-           plt.show()
-    
+           plt.title(title)
+           if show:
+              plt.show()
 
+        magnitude = kx = ky = None
         if get_FFT is True:
-       
-           dx = x[1] - x[0]  # real-space resolution
-           kx = np.fft.fftshift(np.fft.fftfreq(grid_size, d=dx)) * 2 * np.pi
-           ky = np.fft.fftshift(np.fft.fftfreq(grid_size, d=dx)) * 2 * np.pi
-    
 
-           # >>> Windowing <<<
-           if use_window:
-              if window=="hexagonal":
-                 w = windows_fft.hex_window(density_smooth.shape, alpha=wind_alpha, orientation="flat")
-                 if window_energy_normalize:
-                    # keep overall L2 “energy” comparable after windowing
-                    nz = np.sqrt(np.sum(w**2))
-                    if nz > 0: w = w / nz * np.sqrt(w.size)
-                 tapered = density_smooth * w
-              elif window=="circular":
-                 w = windows_fft.circular_window(density_smooth.shape, alpha=wind_alpha)
-                 if window_energy_normalize:
-                    # keep overall L2 “energy” comparable after windowing
-                    nz = np.sqrt(np.sum(w**2))
-                    if nz > 0: w = w / nz * np.sqrt(w.size)
-                 tapered = density_smooth * w
-           else:
-              tapered = density_smooth
-        
-        
-           # FFT
-           ft_density = np.fft.fftshift(np.fft.fft2(tapered))
-           magnitude = np.abs(ft_density)
-        
-        
+           magnitude, kx, ky = self.compute_fft(density_smooth, x, use_window=use_window, window=window,
+                                                wind_alpha=wind_alpha,
+                                                window_energy_normalize=window_energy_normalize)
+
            # --- Save FFT x-y map ---
+           if save_txt:
+              magnitude_flat = magnitude.flatten()
+              if fft_txt_kspace:
+                 KX, KY = np.meshgrid(kx, ky)
+                 kx_flat = KX.flatten()
+                 ky_flat = KY.flatten()
+              else:
+                 # original file layout: the first two columns hold the real-space x, y grid
+                 kx_flat = X.flatten()
+                 ky_flat = Y.flatten()
+              data_to_save = np.column_stack((kx_flat, ky_flat, np.log1p(magnitude_flat)))
+              np.savetxt(f"STM_FFT.txt", data_to_save, header="kx\tky\tfft", fmt="%.6e", delimiter="\t")
 
-           magnitude_flat = magnitude.flatten()
-           kx_flat = X.flatten()
-           ky_flat = Y.flatten()
-           data_to_save = np.column_stack((kx_flat, ky_flat, np.log1p(magnitude_flat)))
-           np.savetxt(f"STM_FFT.txt", data_to_save, header="kx\tky\tfft", fmt="%.6e", delimiter="\t")
-           
-        
+
            plt.figure(figsize=(7, 7))
            plt.imshow(np.log1p(magnitude),  origin='lower', extent=[kx[0], kx[-1], ky[0], ky[-1]], cmap="inferno")
-           #sq=1
-           #plt.imshow(np.log1p(magnitude), extent=[-sq, sq, -sq, sq], cmap="gray", vmin=10, vmax=20)
-           #plt.imshow(np.log1p(magnitude), cmap="gray", vmin=10, vmax=20)
            plt.colorbar(label="Log Fourier Magnitude")
 
            plt.xlabel("kx (Ang-1)")
            plt.ylabel("ky (Ang-1)")
            plt.title("Fourier Transform of the Density with Enhanced Resolution")
-           
-           
+
+
            recip_list = []   # list to store all reciprocal-neighbor points
            colors = ['lime', 'w', 'c', 'b', 'g', 'violet', 'palegreen']
-           
+
 
            for i, lattice in enumerate(self.lattices):
                color = colors[i % len(colors)]
-    
+
                for k in lattice.reciprocal_neighbors:
                    # Save data point
                    recip_list.append([k[0], k[1], i + 1])  # i+1 identifies which lattice it came from
-        
+
                    # Plot
                    plt.scatter(
-                       k[0], k[1], 
+                       k[0], k[1],
                        color=color, s=80,
                        facecolors='none',
                        marker='o',
                        label=f'Lattice {i+1}' if k is lattice.reciprocal_neighbors[0] else ""
                    )
 
-           recip_array = np.array(recip_list, dtype=float)
-           np.savetxt(
-              "reciprocal_neighbors.txt",
-              recip_array,
-              header="kx\tky\tlattice_index",
-              fmt="%.6e",
-              delimiter="\t"
-           )
+           if mark_orders:
+              if spectrum is None:
+                 spectrum = self.compute_spectrum(order=order, high_order=high_order, unique_order=unique_order,
+                                                  self_factors=self_factors, cross_factors=cross_factors,
+                                                  vacuum_decay=False)
+              self._mark_harmonics(spectrum, order if mark_orders is True else int(mark_orders),
+                                   mark_threshold, kx, ky, save_txt)
+
+           if save_txt:
+              recip_array = np.array(recip_list, dtype=float)
+              np.savetxt(
+                 "reciprocal_neighbors.txt",
+                 recip_array,
+                 header="kx\tky\tlattice_index",
+                 fmt="%.6e",
+                 delimiter="\t"
+              )
 
 
-           plt.show()
+           if show:
+              plt.show()
 
+        if return_arrays:
+            return density_smooth, X, Y, magnitude, kx, ky
 
-
+    def _mark_harmonics(self, spectrum, max_order, threshold, kx, ky, save_txt):
+        """Mark the harmonics of orders 2..max_order on the current FFT plot."""
+        table = spectrum.peak_table(min_rel_amplitude=threshold)
+        sel = (table["order"] >= 2) & (table["order"] <= max_order)
+        k_lim = min(abs(kx[0]), abs(kx[-1]), abs(ky[0]), abs(ky[-1]))
+        labelled = set()
+        for q, order, mask in zip(table["q"][sel], table["order"][sel], table["lattice_mask"][sel]):
+            cross = bin(int(mask)).count("1") > 1
+            label = f"g{order} ({'cross' if cross else 'self'})"
+            for sign in (1.0, -1.0):
+                qx, qy = sign * q
+                if abs(qx) > k_lim or abs(qy) > k_lim:
+                    continue
+                plt.scatter(qx, qy, s=60, facecolors='none', linewidths=1.0,
+                            edgecolors='red' if cross else 'deepskyblue',
+                            marker=HARMONIC_MARKERS.get(int(order), 'o'),
+                            label=label if label not in labelled else "")
+                labelled.add(label)
+        if save_txt:
+            data = np.column_stack((table["q"][sel], table["q_abs"][sel], table["order"][sel],
+                                    table["lattice_mask"][sel], table["amplitude"][sel], table["damping"][sel]))
+            np.savetxt("harmonic_peaks.txt", data, header="kx\tky\tq\torder\tlattice_mask\tamplitude\tdamping",
+                       fmt="%.6e", delimiter="\t")

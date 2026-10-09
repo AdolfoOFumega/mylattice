@@ -79,3 +79,54 @@ def circular_window(shape, alpha=0.3):
         w[rim] = 0.5 * (1 + np.cos(np.pi * (r[rim] - r0) / (1.0 - r0)))
     return w
 
+
+def density_fft(density, x, use_window=False, window="circular", wind_alpha=0.3,
+                window_energy_normalize=True):
+    """
+    Magnitude of the 2D Fourier transform of a density map (or of an STM image).
+
+    Parameters
+    ----------
+    density : 2D array
+        Real-space map; density[j, i] is the value at (x[i], y[j]).
+    x : 1D array
+        Real-space coordinates of the columns (Angstrom); the same spacing is used
+        for the rows.
+    use_window : bool
+        Taper the map with a window before the FFT.
+    window : str
+        'circular' or 'hexagonal' (flat orientation).
+    wind_alpha : float
+        Taper fraction of the window (see circular_window, hex_window).
+    window_energy_normalize : bool
+        Rescale the window to keep the L2 energy of the map.
+
+    Returns
+    -------
+    magnitude : 2D array
+        |fftshift(fft2(window * density))|.
+    kx, ky : 1D arrays
+        Wavevectors 2 pi * fftshift(fftfreq(N, dx)) in 1/Angstrom.
+    """
+    density = np.asarray(density, dtype=float)
+    dx = x[1] - x[0]
+    kx = np.fft.fftshift(np.fft.fftfreq(density.shape[1], d=dx)) * 2 * np.pi
+    ky = np.fft.fftshift(np.fft.fftfreq(density.shape[0], d=dx)) * 2 * np.pi
+
+    if use_window:
+        if window == "hexagonal":
+            w = hex_window(density.shape, alpha=wind_alpha, orientation="flat")
+        elif window == "circular":
+            w = circular_window(density.shape, alpha=wind_alpha)
+        else:
+            raise ValueError(f"Unknown window {window!r}: use 'circular' or 'hexagonal'.")
+        if window_energy_normalize:
+            # keep overall L2 "energy" comparable after windowing
+            nz = np.sqrt(np.sum(w**2))
+            if nz > 0: w = w / nz * np.sqrt(w.size)
+        tapered = density * w
+    else:
+        tapered = density
+
+    magnitude = np.abs(np.fft.fftshift(np.fft.fft2(tapered)))
+    return magnitude, kx, ky

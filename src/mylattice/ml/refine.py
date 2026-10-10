@@ -328,16 +328,23 @@ class Refiner:
         variables.set_vector(vec0)
         for k in STEP:
             variables.u[k] = variables.u[k].detach().clone().requires_grad_(True)
+        # pseudo-inverse of the (symmetrized) Hessian: flat or negative-curvature directions (e.g. a
+        # coefficient driven to zero, a lattice seen only through degenerate harmonics) carry no Laplace
+        # information; parameters that load mostly on them are reported as unconstrained (std None)
+        hessian = 0.5 * (hessian + hessian.T)
         try:
-            cov = torch.linalg.inv(hessian + 1e-9 * torch.eye(len(vec0), dtype=hessian.dtype))
+            lam, vec = torch.linalg.eigh(hessian)
         except RuntimeError:
             variables.free["gain"] = gain_free
             return {}
+        good = lam > 1e-9 * lam.abs().max().clamp_min(1e-300)
+        cov = (vec[:, good] / lam[good]) @ vec[:, good].T
+        flat = (vec[:, ~good] ** 2).sum(dim=1) > 0.5
         sd = torch.sqrt(torch.diagonal(cov).clamp_min(0))
         zeta = float(variables.value("zeta")[0].detach())
         names = variables.names()
         out = {}
-        for (name, group), s in zip(names, sd.tolist()):
+        for (name, group), s, unconstrained in zip(names, sd.tolist(), flat.tolist()):
             value = s * STEP[group]
             if group == "zeta":                       # z = softplus(zeta)
                 value *= 1.0 / (1.0 + math.exp(-zeta))
@@ -348,12 +355,16 @@ class Refiner:
                 unit = "deg"
             else:
                 unit = "fraction" if group == "frac" else "1"
-            out[name] = {"std": value, "unit": unit}
+            out[name] = {"std": None if unconstrained else value, "unit": unit}
+            if unconstrained:
+                out[name]["note"] = "unconstrained (flat or non-convex direction of the fit)"
+        ok = (~flat) & (sd > 0)
         corr = cov / torch.outer(sd, sd).clamp_min(1e-300)
         pairs = []
         for i in range(len(names)):
             for j in range(i + 1, len(names)):
-                pairs.append((abs(float(corr[i, j])), names[i][0], names[j][0], float(corr[i, j])))
+                if ok[i] and ok[j]:
+                    pairs.append((abs(float(corr[i, j])), names[i][0], names[j][0], float(corr[i, j])))
         pairs.sort(reverse=True)
         out["_correlations"] = [{"pair": [a, b], "corr": round(c, 3)} for _, a, b, c in pairs[:12]]
         variables.free["gain"] = gain_free

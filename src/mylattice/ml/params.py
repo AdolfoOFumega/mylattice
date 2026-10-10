@@ -14,6 +14,7 @@ Network targets:
              global angle of that lattice (period p_l) to select the branch
     aux      drift (e1, e2) scaled by its prior bound
 """
+import itertools
 import math
 
 import numpy as np
@@ -407,55 +408,110 @@ class ParameterSpace:
             total += max(0.0, low - v, v - high) / (high - low)
         return total
 
-    def moire_twins(self, params):
-        """
-        Alternative solutions with the same moire wavevectors.
+    def lattice_offcentre(self, params, i=0):
+        """Mean distance of the free lattice constants of parameter set i from the centres of their priors
+        (the database values), in units of the prior width (log units for log-uniform priors)."""
+        values = self._scalar_values({k: v.detach() for k, v in params.items()})[i]
+        dist = []
+        for j, (name, prior, kind, _) in enumerate(self.scalars):
+            if kind not in ("a", "b"):
+                continue
+            low, high = prior.bounds()
+            if prior.is_log:
+                low, high = math.log(low), math.log(high)
+            dist.append(abs(float(values[j]) - 0.5 * (low + high)) / (high - low))
+        return float(np.mean(dist)) if dist else 0.0
 
-        When the Bragg peaks of a lattice l are (nearly) invisible, it is seen through the moire
-        q = G_l - G_ref only, and pairing q with another first-shell vector G_ref' of the reference,
-        G_l' = G_ref' + q, explains the same moire peaks with a different lattice constant and angle
-        (for a hexagonal reference: the partner rotated by 60 m). Returned for every untied hexagonal
-        or square lattice l: [(label, params)].
+    def partner_sums(self, params, max_waves=None):
+        """
+        Sums u of 1..max_waves first-shell vectors of the reference lattice and of the superstructures
+        tied to it (default max_waves = order - 1): (U (M, 2) tensor, labels). These are the partners
+        through which an otherwise invisible lattice shows up in harmonics q = G_l - u of order <= order.
         """
         system = self.system
         ref = self.ref
-        reference = system.lattices[ref]
+        max_waves = self.N - 1 if max_waves is None else max_waves
+        p = {k: v.detach() for k, v in params.items()}
+        waves, names = [], []
+        for l, lat in enumerate(system.lattices):
+            if l != ref and not any(t[0] == l and t[1] == ref for t in self.ties):
+                continue
+            G = _first_shell(lat.lattice_type, p["a"][:1, l], p["b"][:1, l], p["alpha"][:1, l],
+                             self.first_indices[l])[0]
+            waves += list(G)
+            names += [lat.name] * G.shape[0]
+        sums = {}
+        for m in range(1, max(1, max_waves) + 1):
+            for combo in itertools.combinations_with_replacement(range(len(waves)), m):
+                u = sum(waves[i] for i in combo)
+                if float(u.norm()) < 1e-9:
+                    continue
+                key = (round(float(u[0]), 6), round(float(u[1]), 6))
+                if key not in sums:
+                    counts = {}
+                    for i in combo:
+                        counts[names[i]] = counts.get(names[i], 0) + 1
+                    sums[key] = (u, "+".join(f"{c}{n}" if c > 1 else n for n, c in counts.items()))
+        U = torch.stack([u for u, _ in sums.values()])
+        return U, [label for _, label in sums.values()]
+
+    def moire_twins(self, params, max_twins=8, max_waves=None):
+        """
+        Alternative solutions with the same visible moire harmonics.
+
+        When the Bragg peaks of a lattice l are (nearly) invisible, it is seen only through harmonics
+        h = G_l - u, u a sum of up to order - 1 first-shell vectors of the reference and of the
+        superstructures tied to it (first order: the moire G_l - G_ref; with a CDW, e.g. G_l - G_ref - q_CDW).
+        The shortest such h (the long-wavelength, least damped harmonic) is kept and paired with every other
+        partner sum u': G_l' = h + u' explains the same harmonic with a different lattice constant and angle
+        (for u, u' single reference vectors: the partner rotated by 60 m). Returned for every untied
+        hexagonal or square lattice l, at most max_twins per lattice, the most plausible under the
+        priors first (prior violation, then distance of the lattice constants from the prior centres):
+        [(label, params)].
+        """
+        system = self.system
         out = []
         p = {k: v.detach().clone() for k, v in params.items()}
-        G_ref = _first_shell(reference.lattice_type, p["a"][:1, ref], p["b"][:1, ref], p["alpha"][:1, ref],
-                             self.first_indices[ref])[0]
+        U, labels = self.partner_sums(p, max_waves)
         for l, lat in enumerate(system.lattices):
-            if l == ref or lat.tie is not None or lat.lattice_type not in ("triangular", "honeycomb", "honeycomb_r",
-                                                                          "honeycomb_r2", "square"):
+            if l == self.ref or lat.tie is not None or lat.lattice_type not in (
+                    "triangular", "honeycomb", "honeycomb_r", "honeycomb_r2", "square"):
                 continue
             G_l = _first_shell(lat.lattice_type, p["a"][:1, l], p["b"][:1, l], p["alpha"][:1, l],
                                self.first_indices[l])[0]
-            diff = G_l[:, None, :] - G_ref[None, :, :]
-            k, j = divmod(int(torch.argmin(diff.norm(dim=-1))), G_ref.shape[0])
-            q = diff[k, j]
+            diff = G_l[:, None, :] - U[None, :, :]
+            k, j = divmod(int(torch.argmin(diff.norm(dim=-1))), U.shape[0])
+            h = diff[k, j]
             unit = _first_shell(lat.lattice_type, torch.ones(1, dtype=torch.float64),
                                 torch.ones(1, dtype=torch.float64), torch.zeros(1, dtype=torch.float64),
                                 self.first_indices[l])[0]
             g1 = float(unit[0].norm())
             period = lat.period
             phi0 = float(torch.remainder(torch.rad2deg(torch.atan2(unit[:, 1], unit[:, 0])), period).min())
-            for jp in range(G_ref.shape[0]):
-                if jp == j:
-                    continue
-                Gp = G_ref[jp] + q
+            seen = {(round(float(p["a"][0, l]), 4), round(float(p["alpha"][0, l]) % period, 2))}
+            found = []
+            for jp in range(U.shape[0]):
+                Gp = h + U[jp]
                 a_new = g1 / float(Gp.norm())
-                alpha_new = math.degrees(math.atan2(float(Gp[1]), float(Gp[0]))) - phi0
-                alpha_new += period * round((float(p["alpha"][0, l]) - alpha_new) / period)
                 if not 0.5 < a_new / float(p["a"][0, l]) < 2.0:
                     continue
+                alpha_new = math.degrees(math.atan2(float(Gp[1]), float(Gp[0]))) - phi0
+                alpha_new += period * round((float(p["alpha"][0, l]) - alpha_new) / period)
+                key = (round(a_new, 4), round(alpha_new % period, 2))
+                if key in seen:
+                    continue
+                seen.add(key)
                 cand = {k2: v.clone() for k2, v in p.items()}
                 cand["a"][0, l] = a_new
                 cand["b"][0, l] = a_new
                 cand["alpha"][0, l] = alpha_new
-                angle = math.degrees(math.atan2(float(G_ref[jp][1]), float(G_ref[jp][0])) -
-                                     math.atan2(float(G_ref[j][1]), float(G_ref[j][0])))
-                out.append((f"moire twin of {lat.name} (partner rotated {angle % 360:.0f} deg)",
-                            apply_ties(cand, self.ties)))
+                cand = apply_ties(cand, self.ties)
+                twist = (alpha_new - float(p["alpha"][0, self.ref]) + period / 2) % period - period / 2
+                label = (f"moire twin of {lat.name} (a {a_new:.3f}, twist {twist:.2f} deg; "
+                         f"harmonic {lat.name}-{labels[j]} = {lat.name}'-{labels[jp]})")
+                found.append((self.prior_violation(cand), self.lattice_offcentre(cand), label, cand))
+            found.sort(key=lambda f: (f[0], f[1]))
+            out += [(label, cand) for _, _, label, cand in found[:max_twins]]
         return out
 
     # --- derived quantities ---

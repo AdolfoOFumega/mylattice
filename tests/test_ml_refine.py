@@ -71,12 +71,61 @@ def test_moire_twins_keep_the_moire_wavevector(synthetic):
     G_h, G_n = shell(truth, 0), shell(truth, 1)
     diff = (G_h[:, None] - G_n[None]).reshape(-1, 2)
     q = diff[diff.norm(dim=-1).argmin()]
-    twins = ps.moire_twins(truth)
+    U, _ = ps.partner_sums(truth)                      # NiBr2 waves and sums of two (order 3)
+    twins = ps.moire_twins(truth, max_twins=50)
     assert len(twins) >= 3
+    first_order = 0
     for label, twin in twins:
-        d = (shell(twin, 0)[:, None] - G_n[None]).reshape(-1, 2)
+        # the visible harmonic (here the first-order moire q) is kept, through some partner sum
+        d = (shell(twin, 0)[:, None] - U[None]).reshape(-1, 2)
         assert float((d - q).norm(dim=-1).min()) < 1e-9, label
         assert not torch.allclose(twin["a"][0, 0], truth["a"][0, 0])
+        d1 = (shell(twin, 0)[:, None] - G_n[None]).reshape(-1, 2)
+        first_order += float((d1 - q).norm(dim=-1).min()) < 1e-9
+    assert first_order >= 2                            # partners rotated by 60 m, as before
+
+
+def test_moire_twins_through_a_cdw(tmp_path):
+    """TaSe2/HOPG-like stack: HOPG seen only through G_HOPG - G_TaSe2 - q_CDW (the sqrt3 ring of the CDW).
+    From a wrong twin (a_HOPG = 0.80 a_TaSe2), the twins include the graphite solution (0.703 a_TaSe2),
+    which is the most plausible one under a graphite prior."""
+    import yaml
+    from mylattice.ml.config import load_config
+    from mylattice.ml.params import ParameterSpace
+    path = tmp_path / "tase2.yaml"
+    path.write_text(yaml.safe_dump({
+        "name": "tase2_twins",
+        "system": {
+            "order": 3, "reference": "TaSe2",
+            "lattices": [
+                {"name": "HOPG", "type": "honeycomb", "a": {"log_uniform": [2.2, 2.75]},
+                 "angle": {"relative_to": "TaSe2", "uniform": [-30.0, 30.0]},
+                 "amplitude": {"log_uniform": [0.02, 5.0]}},
+                {"name": "TaSe2", "type": "triangular", "a": {"log_uniform": [3.1, 3.9]},
+                 "angle": {"uniform": [0.0, 60.0]}, "amplitude": {"fixed": 1.0}},
+                {"name": "CDW", "tie": {"to": "TaSe2", "superstructure": "sqrt13"},
+                 "amplitude": {"log_uniform": [0.5, 100.0]}}],
+            "coefficients": {"s": {2: {"log_uniform": [0.005, 3.0]}, 3: {"log_uniform": [0.0005, 1.0]}},
+                             "c": {2: {"log_uniform": [0.02, 10.0]}, 3: {"log_uniform": [0.005, 5.0]}}},
+            "transfer": {"kappa": 1.087, "z": {"uniform": [0.0, 5.0]}, "blur_sigma": {"fixed": 0.0}}},
+        "image": {"pixels": 64, "pixel_size": 0.4}}))
+    ps = ParameterSpace(load_config(str(path)).system)
+    a_t = 3.47
+
+    def params(a_h, angle_h):
+        return ps.from_dict({"lattices": {"HOPG": {"a": a_h, "angle": angle_h, "amplitude": 0.4},
+                                          "TaSe2": {"a": a_t, "angle": 0.0}, "CDW": {"amplitude": 8.0}},
+                             "s": [1.0, 0.05, 0.005], "c": [0.0, 0.07, 0.01], "z": 0.0})
+
+    # the graphite-like solution: G_HOPG - G_TaSe2 - q_CDW is a sqrt3 x sqrt3 R30 vector of the CDW lattice
+    twins = ps.moire_twins(params(0.703 * a_t, 0.89), max_twins=100)
+    wrong = [t for _, t in twins if abs(float(t["a"][0, 0]) / a_t - 0.800) < 0.003]
+    assert wrong, [round(float(t["a"][0, 0]) / a_t, 3) for _, t in twins]
+    back = ps.moire_twins(wrong[0], max_twins=100)
+    assert any(abs(float(t["a"][0, 0]) / a_t - 0.703) < 0.002 for _, t in back)
+    best = ps.moire_twins(wrong[0])[0][1]                # inside the prior and closest to its centre (2.46 A)
+    assert ps.prior_violation(best) == 0.0
+    assert abs(float(best["a"][0, 0]) / a_t - 0.703) < 0.002
 
 
 def test_network_prior_penalty(synthetic):

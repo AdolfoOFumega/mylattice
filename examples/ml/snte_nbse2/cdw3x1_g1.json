@@ -1,0 +1,14 @@
+{
+ "comment": "3x1 CDW of NbSe2 (unidirectional, commensurate): stripe wavevector g_NbSe2/3 along the NbSe2 direction g1 (stripe angle = NbSe2 angle + 30 deg), period 3 (sqrt3/2) a_NbSe2",
+ "lattices": {
+  "CDW1Q": {
+   "relative_to": "NbSe2",
+   "ratio": 2.598076211353316,
+   "twist": 30.0,
+   "window": {
+    "a": 0.015,
+    "angle": 1.5
+   }
+  }
+ }
+}

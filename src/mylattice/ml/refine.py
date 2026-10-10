@@ -76,14 +76,15 @@ class FitVariables:
         self.prior = None
         self.prior_weight = 0.0
 
-    def set_prior(self, scalars, weight=10.0):
+    def set_prior(self, scalars, weight=100.0):
         """
         Gaussian prior on the amplitude-type variables (A, s_n, c_n, z), centred at the initial values,
         with the widths of a network posterior: `scalars` is ParameterSpace.decode(...)["scalar"].
 
         The prior keeps the refinement from drifting along directions that the image does not constrain
         (z against the amplitudes, s_n against c_n). `weight` scales it against the per-pixel likelihood
-        (> 1 accounts for correlated, non-white residuals). Geometry has no prior.
+        (> 1 accounts for correlated, non-white residuals and for STM artifacts that the forward model
+        does not include, which bias the amplitudes of a pure likelihood fit). Geometry has no prior.
         """
         names = [lat.name for lat in self.pspace.system.lattices]
         sigma = {k: torch.full_like(v, float("inf")) for k, v in self.init.items()}

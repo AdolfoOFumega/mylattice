@@ -146,7 +146,7 @@ def run_inference(args, use_network=True, log=print):
     def start(params):
         variables = FitVariables(pspace, params)
         if scalar_prior is not None:
-            variables.set_prior(scalar_prior)
+            variables.set_prior(scalar_prior, weight=getattr(args, "prior_weight", 100.0))
         return variables
 
     variables = start(init)

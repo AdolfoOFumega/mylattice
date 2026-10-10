@@ -7,6 +7,8 @@ import numpy as np
 import torch
 from scipy import ndimage
 
+from .preprocess import full_plane
+
 ORDER_COLORS = {2: "red", 3: "deepskyblue", 4: "yellow", 5: "violet"}
 LATTICE_COLORS = ["white", "cyan", "lime", "orange", "magenta"]
 
@@ -95,11 +97,11 @@ def comparison_figure(refiner, variables, path, title=""):
     exp = refiner.exp.numpy()
     fx = refiner.pre.fft
     L = refiner.grid.size / 2
-    ext = [fx.kx[0], fx.kx[-1], fx.ky[0], fx.ky[-1]]
-    log_exp = np.log(ndimage.gaussian_filter(refiner.power_exp_raw.numpy(), 0.7))
-    log_model = np.log(model_power)
+    log_exp, kx_full = full_plane(np.log(ndimage.gaussian_filter(refiner.power_exp_raw.numpy(), 0.7)), fx.kx)
+    log_model, _ = full_plane(np.log(model_power), fx.kx)
+    ext = [kx_full[0], kx_full[-1], fx.ky[0], fx.ky[-1]]
     vmin, vmax = np.percentile(log_exp, [50, 99.9])
-    fig, axes = plt.subplots(2, 3, figsize=(15, 10.5))
+    fig, axes = plt.subplots(2, 3, figsize=(15, 9.5))
     lim = np.percentile(np.abs(exp), 99.5)
     for ax, img, t in zip(axes[0], [exp, model, exp - model], ["experiment", "reconstruction", "residual"]):
         ax.imshow(img, origin="lower", cmap="Blues_r" if t != "residual" else "coolwarm",
@@ -120,13 +122,14 @@ def comparison_figure(refiner, variables, path, title=""):
             color, label = LATTICE_COLORS[l % len(LATTICE_COLORS)], f"g1 {names[l]}"
         else:
             color, label = ORDER_COLORS.get(int(order), "violet"), f"g{order}"
-        axes[1, 2].scatter(*q, s=55, facecolors="none", edgecolors=color, linewidths=1.0,
-                           label=label if label not in labelled else None)
-        labelled.add(label)
+        for sign in (1, -1):
+            axes[1, 2].scatter(*(sign * q), s=55, facecolors="none", edgecolors=color, linewidths=1.0,
+                               label=label if label not in labelled else None)
+            labelled.add(label)
     exp_peaks = experimental_peaks(refiner)
     if len(exp_peaks["q"]):
-        axes[1, 2].scatter(exp_peaks["q"][:, 0], exp_peaks["q"][:, 1], s=8, c="orange", marker="x",
-                           label="experimental peaks")
+        both = np.concatenate([exp_peaks["q"], -exp_peaks["q"]])
+        axes[1, 2].scatter(both[:, 0], both[:, 1], s=8, c="orange", marker="x", label="experimental peaks")
     axes[1, 2].legend(fontsize=7, loc="upper right")
     axes[1, 2].set_title("predicted harmonics on the experiment")
     for ax in axes[1]:

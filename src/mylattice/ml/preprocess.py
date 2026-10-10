@@ -156,3 +156,15 @@ class Preprocessor:
         """Network inputs (real (B, 1, n, n), fft (B, 4, Hk, Wk)) from raw images (B, n, n)."""
         real = self.real(img)
         return real[:, None], self.fft(real)
+
+
+def full_plane(half, kx):
+    """
+    Full k-plane (for plots) from a half-plane map of a real image: |F(-k)| = |F(k)|.
+
+    half : (n_ky, n_kx) map with kx >= 0 (columns) and ky symmetric (rows), as made by FFTFeatures.
+    Returns (full map (n_ky, 2 n_kx - 1), kx_full).
+    """
+    half = np.asarray(half)
+    kx = np.asarray(kx)
+    return np.concatenate([half[::-1, :0:-1], half], axis=1), np.concatenate([-kx[:0:-1], kx])

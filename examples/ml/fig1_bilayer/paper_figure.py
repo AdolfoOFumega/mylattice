@@ -18,10 +18,11 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-PARAMS = [("a.I", "$a^{I}$"), ("a.II", "$a^{II}$"), ("twist.II", r"$\alpha$"), ("A.II", "$A^{II}$"),
+PARAMS = [("a.I", "$a^{I}$"), ("a.II", "$a^{II}$"), ("twist.II", r"$\alpha$"), ("A.II", "$A_{II}$"),
           ("s2", "$s_2$"), ("c2", "$c_2$"), ("s3", "$s_3$"), ("c3", "$c_3$"), ("z", "$z$")]
-ORDER_COLORS = {2: "red", 3: "deepskyblue", 4: "gold"}
-LATTICE_COLORS = ["white", "cyan"]
+# colour code of Fig. 1 of the paper: g1 of lattice I red, of lattice II blue, g2 green, g3 yellow
+FIG1_COLORS = {"I": "red", "II": "dodgerblue", 2: "limegreen", 3: "gold", 4: "violet"}
+K_RANGE = 2.2          # 1/Angstrom shown in the FFT panels (Fig. 1 window)
 
 
 def save_map(path, x, y, values, header):
@@ -30,45 +31,57 @@ def save_map(path, x, y, values, header):
                delimiter="\t")
 
 
+def _unit(img):
+    return (img - img.min()) / np.ptp(img)
+
+
 def panel_example(axes, example, out):
+    """(a) measurement, (b) FFT with the inferred harmonics, (c) reconstruction, (d) residual."""
     data = np.load(os.path.join(example, "arrays.npz"))
     x, kx, ky = data["x"], data["kx"], data["ky"]
-    L = x[-1] + 0.5 * (x[1] - x[0])
-    lim = np.percentile(np.abs(data["experiment"]), 99.5)
-    for ax, key, title, cmap in ((axes[0], "experiment", "synthetic measurement", "Blues_r"),
-                                 (axes[2], "model", "reconstruction", "Blues_r"),
-                                 (axes[3], "residual", "residual", "coolwarm")):
-        ax.imshow(data[key], origin="lower", cmap=cmap, extent=[-L / 10, L / 10, -L / 10, L / 10],
-                  vmin=-lim, vmax=lim)
+    L = (x[-1] + 0.5 * (x[1] - x[0])) / 10
+    panels = ((axes[0], _unit(data["experiment"]), "synthetic measurement", "afmhot", (0, 1)),
+              (axes[2], _unit(data["model"]), "reconstruction", "afmhot", (0, 1)),
+              (axes[3], data["residual"] / np.ptp(data["experiment"]), "residual", "coolwarm", (-0.3, 0.3)))
+    for ax, img, title, cmap, (vmin, vmax) in panels:
+        ax.imshow(img, origin="lower", cmap=cmap, extent=[-L, L, -L, L], vmin=vmin, vmax=vmax)
         ax.set_title(title, fontsize=9)
-        ax.set_xlabel("x (nm)")
+        ax.set_xlabel("x (nm)", fontsize=8)
+    for key in ("experiment", "model", "residual"):
         save_map(os.path.join(out, f"example_{key}.txt"), x, x, data[key], "x(A)\ty(A)\tvalue")
     # full plane from the half plane: |F(-k)| = |F(k)| for a real image
     half = data["log_power_experiment"]
     logp = np.concatenate([half[::-1, :0:-1], half], axis=1)
-    kx = np.concatenate([-kx[:0:-1], kx])
-    vmin, vmax = np.percentile(logp, [50, 99.9])
+    kx_full = np.concatenate([-kx[:0:-1], kx])
+    sel_x, sel_y = np.abs(kx_full) <= K_RANGE, np.abs(ky) <= K_RANGE
+    crop = logp[np.ix_(sel_y, sel_x)]
+    lo, hi = np.percentile(crop, [40, 99.9])
     ax = axes[1]
-    ax.imshow(logp, origin="lower", cmap="inferno", extent=[kx[0], kx[-1], ky[0], ky[-1]], vmin=vmin, vmax=vmax)
+    ax.imshow(np.clip((crop - lo) / (hi - lo), 0, 1), origin="lower", cmap="inferno",
+              extent=[kx_full[sel_x][0], kx_full[sel_x][-1], ky[sel_y][0], ky[sel_y][-1]])
+    amp = data["pred_amplitude"]
+    strong = amp >= 0.02 * amp.max()
     labelled = set()
-    strong = data["pred_amplitude"] >= 0.05 * data["pred_amplitude"].max()
-    peaks = zip(np.concatenate([data["pred_q"][strong], -data["pred_q"][strong]]),
-                np.tile(data["pred_order"][strong], 2), np.tile(data["pred_mask"][strong], 2))
-    for q, order, mask in peaks:
+    for q, order, mask in zip(data["pred_q"][strong], data["pred_order"][strong], data["pred_mask"][strong]):
         if order <= 1:
-            color, label = LATTICE_COLORS[int(np.log2(mask)) % 2], f"$g_1^{{{'I' * (int(np.log2(mask)) + 1)}}}$"
+            name = "I" if int(mask) == 1 else "II"
+            color, label = FIG1_COLORS[name], f"$g_1^{{{name}}}$"
         else:
-            color, label = ORDER_COLORS.get(int(order), "violet"), f"$g_{order}$"
-        ax.scatter(*q, s=28, facecolors="none", edgecolors=color, linewidths=0.8,
-                   label=label if label not in labelled else None)
-        labelled.add(label)
-    ax.legend(fontsize=6, loc="upper right", framealpha=0.6)
+            color, label = FIG1_COLORS.get(int(order), "violet"), f"$g_{order}$"
+        for sign in (1, -1):
+            qx, qy = sign * q
+            if max(abs(qx), abs(qy)) > K_RANGE:
+                continue
+            ax.scatter(qx, qy, s=26, facecolors="none", edgecolors=color, linewidths=0.9,
+                       label=label if label not in labelled else None)
+            labelled.add(label)
+    ax.legend(fontsize=6, loc="upper right", framealpha=0.5, handletextpad=0.2)
     ax.set_title("FFT + inferred harmonics", fontsize=9)
-    ax.set_xlabel(r"$k_x$ (\AA$^{-1}$)" if plt.rcParams["text.usetex"] else "kx (1/A)")
-    save_map(os.path.join(out, "example_fft_logpower.txt"), kx, ky, logp, "kx(1/A)\tky(1/A)\tlog_power")
+    ax.set_xlabel("$k_x$ (1/\u00c5)", fontsize=8)
+    save_map(os.path.join(out, "example_fft_logpower.txt"), kx_full, ky, logp, "kx(1/A)\tky(1/A)\tlog_power")
     np.savetxt(os.path.join(out, "example_inferred_harmonics.txt"),
                np.column_stack((data["pred_q"], data["pred_order"], data["pred_mask"], data["pred_amplitude"])),
-               header="kx\tky\torder\tlattice_mask\tamplitude", fmt="%.6e", delimiter="\t")
+               header="kx\tky\torder\tlattice_mask(1=I,2=II,3=both)\tamplitude", fmt="%.6e", delimiter="\t")
 
 
 def panel_parameters(ax, example, out):
@@ -193,6 +206,8 @@ def main():
     if args.sweep:
         panel_sweep(fig.add_subplot(grid[1, 2:]), args.sweep, args.out)
     panel_scatter([fig.add_subplot(grid[2, i]) for i in range(4)], args.run, args.out)
+    for label, ax in zip("abcdefghij", [a for a in fig.axes if a.get_label() != "<colorbar>"]):
+        ax.text(-0.18, 1.04, f"({label})", transform=ax.transAxes, fontsize=10, fontweight="bold")
     fig.tight_layout()
     for ext in ("pdf", "png"):
         fig.savefig(os.path.join(args.out, f"Figure_ML_fig1.{ext}"), dpi=200)

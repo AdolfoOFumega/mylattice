@@ -253,7 +253,8 @@ def cmd_prior_check(args):
     for j, (r, f, title) in enumerate(panels):
         axes[0, j].imshow(r, origin="lower", cmap="Blues_r")
         axes[0, j].set_title(title, fontsize=9)
-        axes[1, j].imshow(f, origin="lower", cmap="inferno", vmin=-1, vmax=6)
+        from .preprocess import full_plane
+        axes[1, j].imshow(full_plane(f.numpy(), gen.pre.fft.kx)[0], origin="lower", cmap="inferno", vmin=-1, vmax=6)
         for ax in axes[:, j]:
             ax.axis("off")
     fig.tight_layout()
@@ -309,8 +310,10 @@ def cmd_synth(args):
     fig, axes = plt.subplots(1, 2, figsize=(10, 5))
     L = grid.size / 2
     axes[0].imshow(real[0, 0], origin="lower", cmap="Blues_r", extent=[-L, L, -L, L])
-    axes[1].imshow(fft[0, 0], origin="lower", cmap="inferno", vmin=-1, vmax=6, aspect="equal",
-                   extent=[pre.fft.kx[0], pre.fft.kx[-1], pre.fft.ky[0], pre.fft.ky[-1]])
+    from .preprocess import full_plane
+    full, kx_full = full_plane(fft[0, 0].numpy(), pre.fft.kx)
+    axes[1].imshow(full, origin="lower", cmap="inferno", vmin=-1, vmax=6, aspect="equal",
+                   extent=[kx_full[0], kx_full[-1], pre.fft.ky[0], pre.fft.ky[-1]])
     fig.tight_layout()
     fig.savefig(os.path.join(args.out, "measurement.png"), dpi=90)
     print(f"wrote {args.out}/measurement.npz and truth.json ({grid}, z = {float(true['z'][0]):.2f} A)")
@@ -455,6 +458,8 @@ def main(argv=None):
         p.add_argument("--no-refine", action="store_true")
         p.add_argument("--no-twins", action="store_true", help="do not try the moire-twin solutions")
         p.add_argument("--no-prior", action="store_true", help="refine without the network prior")
+        p.add_argument("--prior-weight", type=float, default=100.0,
+                       help="weight of the network prior on A, s_n, c_n, z against the per-pixel likelihood")
         p.add_argument("--iterations", type=int, default=600)
         p.add_argument("--out", default="inference")
         p.add_argument("--device", default="cpu")

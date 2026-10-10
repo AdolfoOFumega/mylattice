@@ -200,6 +200,9 @@ def run_inference(args, use_network=True, log=print):
         log(f"  chosen: {chosen['label']} ({len(equivalent)} candidate(s) fit within {SCREEN_TOLERANCE})")
     if not args.no_refine:
         refiner.fit(variables, iterations=args.iterations, log=log)
+    elif not getattr(args, "no_registry_polish", False):
+        before, after = refiner.polish_registry(variables)
+        log(f"  registry polished (translations only): real-space loss {before:.4f} -> {after:.4f}")
     with torch.no_grad():
         final = {k: v.detach() for k, v in variables.physical().items()}
     after = image_metrics(refiner, variables)

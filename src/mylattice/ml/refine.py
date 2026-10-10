@@ -264,6 +264,24 @@ class Refiner:
             variables.u["frac"].zero_()
         return score
 
+    def polish_registry(self, variables, steps=300, lr=0.05):
+        """
+        Translations only (all other parameters fixed), real-space loss: completes the closed-form registry
+        when coincident harmonics (commensurate superstructures) make the Fourier phases ambiguous.
+        Returns the real-space loss before and after.
+        """
+        u = variables.u["frac"]
+        optimizer = torch.optim.Adam([u], lr=lr)
+        with torch.no_grad():
+            before = float(self.loss(variables, "real", 0.0))
+        for _ in range(steps):
+            optimizer.zero_grad()
+            loss = self.loss(variables, "real", 0.0)
+            loss.backward()
+            optimizer.step()
+        variables.u["frac"] = u.detach().clone().requires_grad_(True)
+        return before, float(loss.detach())
+
     def fit(self, variables, iterations=600, lbfgs_steps=8, log=print):
         history = []
         for stage in STAGES:

@@ -412,21 +412,21 @@ class ParameterSpace:
         Alternative solutions with the same moire wavevectors.
 
         When the Bragg peaks of a lattice l are (nearly) invisible, it is seen through the moire
-        q = G_l - G_ref only, and pairing q with another first-shell vector of the reference,
-        G_l' = R(60 m) G_ref + q (m = 1..5), explains the same moire peaks with a different lattice
-        constant and twist. Returned for every hexagonal, untied lattice l: [(label, params)].
+        q = G_l - G_ref only, and pairing q with another first-shell vector G_ref' of the reference,
+        G_l' = G_ref' + q, explains the same moire peaks with a different lattice constant and angle
+        (for a hexagonal reference: the partner rotated by 60 m). Returned for every untied hexagonal
+        or square lattice l: [(label, params)].
         """
         system = self.system
         ref = self.ref
         reference = system.lattices[ref]
         out = []
-        if reference.period != 60.0:
-            return out
         p = {k: v.detach().clone() for k, v in params.items()}
         G_ref = _first_shell(reference.lattice_type, p["a"][:1, ref], p["b"][:1, ref], p["alpha"][:1, ref],
                              self.first_indices[ref])[0]
         for l, lat in enumerate(system.lattices):
-            if l == ref or lat.tie is not None or lat.period != 60.0:
+            if l == ref or lat.tie is not None or lat.lattice_type not in ("triangular", "honeycomb", "honeycomb_r",
+                                                                          "honeycomb_r2", "square"):
                 continue
             G_l = _first_shell(lat.lattice_type, p["a"][:1, l], p["b"][:1, l], p["alpha"][:1, l],
                                self.first_indices[l])[0]
@@ -437,21 +437,25 @@ class ParameterSpace:
                                 torch.ones(1, dtype=torch.float64), torch.zeros(1, dtype=torch.float64),
                                 self.first_indices[l])[0]
             g1 = float(unit[0].norm())
-            phi0 = float(torch.remainder(torch.rad2deg(torch.atan2(unit[:, 1], unit[:, 0])), 60.0).min())
-            for m in range(1, 6):
-                t = math.radians(60.0 * m)
-                G = G_ref[j]
-                Gp = torch.stack([math.cos(t) * G[0] - math.sin(t) * G[1], math.sin(t) * G[0] + math.cos(t) * G[1]]) + q
+            period = lat.period
+            phi0 = float(torch.remainder(torch.rad2deg(torch.atan2(unit[:, 1], unit[:, 0])), period).min())
+            for jp in range(G_ref.shape[0]):
+                if jp == j:
+                    continue
+                Gp = G_ref[jp] + q
                 a_new = g1 / float(Gp.norm())
                 alpha_new = math.degrees(math.atan2(float(Gp[1]), float(Gp[0]))) - phi0
-                alpha_new += 60.0 * round((float(p["alpha"][0, l]) - alpha_new) / 60.0)
+                alpha_new += period * round((float(p["alpha"][0, l]) - alpha_new) / period)
                 if not 0.5 < a_new / float(p["a"][0, l]) < 2.0:
                     continue
                 cand = {k2: v.clone() for k2, v in p.items()}
                 cand["a"][0, l] = a_new
                 cand["b"][0, l] = a_new
                 cand["alpha"][0, l] = alpha_new
-                out.append((f"moire twin of {lat.name} (partner rotated {60 * m} deg)", apply_ties(cand, self.ties)))
+                angle = math.degrees(math.atan2(float(G_ref[jp][1]), float(G_ref[jp][0])) -
+                                     math.atan2(float(G_ref[j][1]), float(G_ref[j][0])))
+                out.append((f"moire twin of {lat.name} (partner rotated {angle % 360:.0f} deg)",
+                            apply_ties(cand, self.ties)))
         return out
 
     # --- derived quantities ---

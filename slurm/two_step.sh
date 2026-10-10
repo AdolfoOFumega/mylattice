@@ -5,6 +5,8 @@
 #           test-set evaluation, estimate + registry (final result, with reconstruction)
 #   sbatch [--dependency=afterok:<job>] slurm/two_step.sh CONFIG IMAGE [TRUTH] [STEPS]
 # TRUTH (fit.json of a synthetic image): errors of both steps and the noise sweep at the true parameters.
+# Optional environment: STEP2_BASE (config the step-2 config derives from, e.g. a higher order) and OVERRIDE
+# (JSON of lattices known from other measurements, see `condition --override`); pass with sbatch --export=ALL,...
 # Outputs: reports/<name>/step1/, configs/<name>_2step.yaml, runs/<name>_2step/, reports/<name>_2step/{step2,...}
 #SBATCH --job-name=mlat-2step
 #SBATCH --time=06:00:00
@@ -29,7 +31,7 @@ COND="$MYLATTICE_ML_ROOT/configs/${NAME}_2step.yaml"
 
 $ML infer "$CONFIG" --image "$IMAGE" ${TRUTH:+--truth "$TRUTH"} --no-refine --out "$STEP1"
 $ML condition "$CONFIG" --fit "$STEP1/fit.json" --widths network --name "${NAME}_2step" ${TRUTH:+--reference "$TRUTH"} --steps "$STEPS" \
-    --out "$COND"
+    ${STEP2_BASE:+--base "$STEP2_BASE"} ${OVERRIDE:+--override "$OVERRIDE"} --out "$COND"
 $ML train "$COND" --time-limit 300
 $ML evaluate "$COND" --split test --n 8192 --device cuda --out "$REPORT"
 $ML infer "$COND" --image "$IMAGE" ${TRUTH:+--truth "$TRUTH"} --no-refine --out "$REPORT/step2"

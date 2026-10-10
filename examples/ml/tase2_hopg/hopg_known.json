@@ -1,0 +1,2 @@
+{"comment": "HOPG under 1T-TaSe2 known from other measurements (arXiv:2511.03311): graphite, nearly aligned with TaSe2 (~1 deg); here the sqrt3 construction: a_HOPG/a_TaSe2 between 0.703 (exactly commensurate) and 0.708 (bulk), twist +0.89 to +1.0 deg in the chirality of this CDW domain",
+ "lattices": {"HOPG": {"relative_to": "TaSe2", "ratio": 0.7055, "twist": 0.95, "window": {"a": 0.004, "angle": 0.3}}}}

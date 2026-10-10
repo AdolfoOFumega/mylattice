@@ -170,7 +170,7 @@ def condition_config(raw, fit, rel_a=0.005, angle=0.3, steps=20000, name=None, r
 def cmd_condition(args):
     import yaml
     from .config import MLConfig
-    with open(args.config) as f:
+    with open(args.base or args.config) as f:
         raw = yaml.safe_load(f)
     with open(args.fit) as f:
         fit = json.load(f)
@@ -178,12 +178,31 @@ def cmd_condition(args):
     if args.reference:
         with open(args.reference) as f:
             reference = json.load(f)
+    if args.override:
+        # lattices known from other measurements: their centre and window replace the step-1 estimate
+        with open(args.override) as f:
+            override = json.load(f)
+        for name, entry in override.get("lattices", {}).items():
+            target = fit["lattices"].setdefault(name, {})
+            target.update({k: v for k, v in entry.items() if k in ("a", "b", "angle")})
+            if "relative_to" in entry:            # e.g. HOPG at a known ratio and twist from the step-1 TaSe2
+                parent = fit["lattices"][entry["relative_to"]]
+                if "ratio" in entry:
+                    target["a"] = entry["ratio"] * parent["a"]
+                if "twist" in entry:
+                    target["angle"] = parent["angle"] + entry["twist"]
+            print(f"override {name}: a {target.get('a')}, angle {target.get('angle')}")
     widths = None
     if args.widths == "network":
         path = args.report or os.path.join(os.path.dirname(os.path.abspath(args.fit)), "report.json")
         with open(path) as f:
             widths = network_widths(json.load(f), raw, k=args.k_sigma)
         print("geometry windows (3 sigma of the step-1 network, clipped):", json.dumps(widths))
+    if args.override:
+        widths = widths or {}
+        for name, entry in override.get("lattices", {}).items():
+            widths[name] = {**widths.get(name, {}), **entry.get("window", {})}
+        print("windows after the override:", json.dumps(widths))
     new = condition_config(raw, fit, rel_a=args.rel_a, angle=args.angle, steps=args.steps, name=args.name,
                            reference=reference, widths=widths)
     MLConfig(new)                                         # validate
@@ -479,6 +498,11 @@ def main(argv=None):
                    help="geometry windows: k sigma of the step-1 network posterior (report.json next to --fit or "
                         "--report), or the fixed --rel-a / --angle")
     p.add_argument("--report", help="report.json of the step-1 inference (default: next to --fit)")
+    p.add_argument("--override", help="JSON {lattices: {name: {a, angle | relative_to, ratio, twist; window: {a "
+                                      "(relative), angle (deg)}}}} of lattices known from other measurements "
+                                      "(replace the step-1 estimate)")
+    p.add_argument("--base", help="config the step-2 config is derived from (default: the step-1 config), "
+                                  "e.g. the same system at a higher order")
     p.add_argument("--k-sigma", type=float, default=3.0)
     p.add_argument("--rel-a", type=float, default=0.005, help="relative half width of the lattice-constant priors")
     p.add_argument("--angle", type=float, default=0.3, help="half width of the angle priors (degrees)")

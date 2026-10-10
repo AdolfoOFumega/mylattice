@@ -347,9 +347,13 @@ class ParameterSpace:
         s = torch.ones(1, self.N, dtype=torch.float64)
         c = torch.zeros(1, self.N, dtype=torch.float64)
         for k in range(2, self.N + 1):
-            s[0, k - 1] = fit["s"][k - 1]
-            c[0, k - 1] = fit["c"][k - 1]
-        frac = torch.tensor(fit.get("frac", np.zeros((self.L, 2))), dtype=torch.float64).reshape(1, self.L, 2)
+            # orders missing from the dict (e.g. an order-3 fit used for an order-4 model): centre of the prior
+            s[0, k - 1] = fit["s"][k - 1] if k - 1 < len(fit["s"]) else system.s[k].center()
+            c[0, k - 1] = fit["c"][k - 1] if k - 1 < len(fit["c"]) else system.c[k].center()
+        frac = np.zeros((self.L, 2))
+        given = np.asarray(fit.get("frac", []), dtype=float).reshape(-1, 2)
+        frac[:min(len(given), self.L)] = given[:self.L]           # lattices missing from the dict: no translation
+        frac = torch.tensor(frac, dtype=torch.float64).reshape(1, self.L, 2)
         drift = torch.tensor([fit.get("drift", [0.0, 0.0])], dtype=torch.float64)
         params = {"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c,
                   "z": torch.tensor([float(fit.get("z", 0.0))], dtype=torch.float64),

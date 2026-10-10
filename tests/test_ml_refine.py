@@ -133,3 +133,35 @@ def test_network_prior_penalty(synthetic):
     with torch.no_grad():
         variables.u["logs"][0] += 0.3 / 0.08                    # one prior std in log s2
     assert abs(float(variables.prior_penalty()) - 0.5) < 1e-9
+
+
+def test_gradients_finite_with_two_commensurate_superstructures(tmp_path):
+    """sqrt13 CDW and its sqrt3 x sqrt3 R30 reconstruction tied to the same parent: cross terms at exactly q = 0
+    (e.g. q_CDW - 2 q_sqrt3) must not give NaN gradients."""
+    import math
+    from mylattice.ml.config import MLConfig
+    raw = {"name": "tase2_sqrt3", "system": {
+        "order": 3, "reference": "TaSe2",
+        "lattices": [{"name": "TaSe2", "type": "triangular", "a": {"log_uniform": [3.3, 3.6]},
+                      "angle": {"uniform": [0.0, 60.0]}, "amplitude": {"fixed": 1.0}},
+                     {"name": "CDW", "tie": {"to": "TaSe2", "superstructure": "sqrt13"},
+                      "amplitude": {"log_uniform": [0.5, 50.0]}},
+                     {"name": "CDW3", "tie": {"to": "TaSe2", "scale": math.sqrt(39.0), "angle": 13.897886248014 + 30.0},
+                      "amplitude": {"log_uniform": [0.05, 50.0]}}],
+        "coefficients": {"s": {2: {"log_uniform": [0.01, 3.0]}, 3: {"log_uniform": [0.01, 3.0]}},
+                         "c": {2: {"log_uniform": [0.02, 10.0]}, 3: {"log_uniform": [0.02, 10.0]}}},
+        "transfer": {"kappa": 1.087, "z": {"uniform": [0.0, 4.0]}, "blur_sigma": {"fixed": 0.0}}},
+        "image": {"pixels": 48, "pixel_size": 0.5}, "storage": {"root": str(tmp_path)}}
+    gen = SyntheticGenerator(MLConfig(raw), "cpu")
+    truth = gen.pspace.from_dict({"lattices": {"TaSe2": {"a": 3.48, "angle": 5.0}, "CDW": {"amplitude": 5.0},
+                                               "CDW3": {"amplitude": 2.0}},
+                                  "s": [1.0, 0.1, 0.05], "c": [0.0, 0.3, 0.1], "z": 1.0})
+    with torch.no_grad():
+        image = gen.render_clean(truth, out_dtype=torch.float64)[0].numpy()
+    refiner = Refiner(gen, image)
+    variables = FitVariables(gen.pspace, truth)
+    loss = refiner.loss(variables, "both", 0.5)
+    loss.backward()
+    for key, u in variables.u.items():
+        if u.grad is not None:
+            assert torch.isfinite(u.grad).all(), key

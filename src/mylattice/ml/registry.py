@@ -59,7 +59,7 @@ def estimate_registry(img, spectrum, fwd, grid, n_keys=120, grid_points=32, ref_
         q = spectrum.wavevectors(recip)[0]
         c_re, c_im, _ = spectrum.coefficients(fwd["amps"], fwd["s"], fwd["c"], None)
         c = (c_re + 1j * c_im)[0]
-        q_abs = torch.sqrt((q * q).sum(-1))
+        q_abs = torch.sqrt((q * q).sum(-1).clamp_min(1e-30))
         if fwd.get("z") is not None:
             from .torch_spectral import vacuum_decay
             c = c * vacuum_decay(q_abs[None], fwd["z"].to(torch.float64), spectrum.kappa)[0]

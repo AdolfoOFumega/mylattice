@@ -155,7 +155,8 @@ class TorchSpectrum(torch.nn.Module):
         c_re, c_im, c0 = self.coefficients(params["amps"], params["s"], params["c"], params.get("frac"))
 
         damping = torch.ones_like(c_re)
-        q_abs = torch.sqrt((q * q).sum(-1))
+        # clamped: commensurate ties can give cross terms at exactly q = 0 (non-zero keys), where d|q|/dq is 0/0
+        q_abs = torch.sqrt((q * q).sum(-1).clamp_min(1e-30))
         if params.get("z") is not None:
             damping = damping * vacuum_decay(q_abs, params["z"].to(torch.float64), self.kappa)
         if params.get("sigma") is not None:

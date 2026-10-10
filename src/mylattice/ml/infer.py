@@ -208,7 +208,8 @@ def run_inference(args, use_network=True, log=print):
     uncertainties = refiner.laplace(variables) if not args.no_refine else {}
     if truth is not None:
         report["truth_comparison"] = compare_with_truth(pspace, final, truth)
-        log("refined fit vs truth:\n" + format_comparison(report["truth_comparison"]))
+        log(("refined fit" if not args.no_refine else "estimate (network + registry)") + " vs truth:\n"
+            + format_comparison(report["truth_comparison"]))
     report["fit"] = fit
     report["derived"] = derived
     report["laplace_std"] = uncertainties

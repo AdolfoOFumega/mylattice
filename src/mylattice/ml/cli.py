@@ -93,12 +93,40 @@ def cmd_init_config(args):
     print(f"wrote {args.out}; check it with: python -m mylattice.ml check-config {args.out}")
 
 
-def condition_config(raw, fit, rel_a=0.005, angle=0.3, steps=20000, name=None, reference=None):
+def network_widths(report, raw, k=3.0, rel_bounds=(0.002, 0.05), angle_bounds=(0.1, 5.0)):
+    """
+    Geometry windows of the step-2 config from the step-1 network posterior (report.json of `infer`): k sigma of
+    every lattice constant (relative) and angle (degrees), clipped to the given bounds. Returns
+    {lattice name: {"a": rel, "b": rel, "angle": deg}}.
+    """
+    net = report["network"]
+    scalar, angles = net["scalar"], net["angle"]
+    reference = raw["system"]["reference"]
+    out = {}
+    for lat in raw["system"]["lattices"]:
+        if lat.get("tie") is not None:
+            continue
+        name = lat["name"]
+        w = {}
+        for key in ("a", "b"):
+            entry = scalar.get(f"{key}.{name}")
+            if entry:
+                sigma = 0.5 * (entry["high68"] - entry["low68"]) / abs(entry["value"])
+                w[key] = float(np.clip(k * sigma, *rel_bounds))
+        entry = angles.get(f"theta.{name}" if name == reference else f"dtheta.{name}")
+        if entry:
+            w["angle"] = float(np.clip(k * entry["std"], *angle_bounds))
+        out[name] = w
+    return out
+
+
+def condition_config(raw, fit, rel_a=0.005, angle=0.3, steps=20000, name=None, reference=None, widths=None):
     """
     Step-2 config of the two-step protocol: the geometry (lattice constants and angles of every untied lattice)
-    pinned to +-rel_a and +-angle degrees around a step-1 result (fit.json of `infer`/`refine`), the amplitudes,
-    coefficients and decay kept free with their original priors, and a shorter training. The network trained on it
-    spends its capacity on the amplitudes; peak positions are known.
+    pinned around a step-1 result (fit.json of `infer`, normally the network estimate) to +-rel_a and +-angle
+    degrees, or per lattice to `widths` (see network_widths); the amplitudes, coefficients and decay kept free with
+    their original priors, and a shorter training. The network trained on it spends its capacity on the
+    amplitudes; peak positions are known.
 
     raw : dict of the step-1 YAML config; fit : dict (fit.json). Returns the new raw dict.
     """
@@ -116,16 +144,19 @@ def condition_config(raw, fit, rel_a=0.005, angle=0.3, steps=20000, name=None, r
         if lat.get("tie") is not None:
             continue
         f = fitted[lat["name"]]
+        w = (widths or {}).get(lat["name"], {})
         lattice_type = lat.get("type") or f.get("type")
-        lat["a"] = {"log_uniform": [f["a"] * (1 - rel_a), f["a"] * (1 + rel_a)]}
+        ra = w.get("a", rel_a)
+        lat["a"] = {"log_uniform": [f["a"] * (1 - ra), f["a"] * (1 + ra)]}
         if "b" in lat or lattice_type == "rectangular":
-            b = f.get("b", f["a"])
-            lat["b"] = {"log_uniform": [b * (1 - rel_a), b * (1 + rel_a)]}
+            b, rb = f.get("b", f["a"]), w.get("b", ra)
+            lat["b"] = {"log_uniform": [b * (1 - rb), b * (1 + rb)]}
         old = lat["angle"]
         low, high = old["uniform"]
         value = f["angle"] - fitted[old["relative_to"]]["angle"] if "relative_to" in old else f["angle"]
         value = near(value, ANGLE_PERIODS[lattice_type], 0.5 * (low + high))
-        lat["angle"] = {**{k: v for k, v in old.items() if k != "uniform"}, "uniform": [value - angle, value + angle]}
+        da = w.get("angle", angle)
+        lat["angle"] = {**{k: v for k, v in old.items() if k != "uniform"}, "uniform": [value - da, value + da]}
     new["name"] = name or f"{raw['name']}_cond"
     new["output"] = f"runs/{new['name']}"
     train = new.setdefault("train", {})
@@ -147,13 +178,21 @@ def cmd_condition(args):
     if args.reference:
         with open(args.reference) as f:
             reference = json.load(f)
+    widths = None
+    if args.widths == "network":
+        path = args.report or os.path.join(os.path.dirname(os.path.abspath(args.fit)), "report.json")
+        with open(path) as f:
+            widths = network_widths(json.load(f), raw, k=args.k_sigma)
+        print("geometry windows (3 sigma of the step-1 network, clipped):", json.dumps(widths))
     new = condition_config(raw, fit, rel_a=args.rel_a, angle=args.angle, steps=args.steps, name=args.name,
-                           reference=reference)
+                           reference=reference, widths=widths)
     MLConfig(new)                                         # validate
     with open(args.out, "w") as f:
+        windows = (f"{args.k_sigma:g} sigma of the step-1 network (per lattice: see the priors below)"
+                   if widths else f"+-{args.rel_a:g} (lattice constants) and +-{args.angle:g} deg (angles)")
         f.write(f"# Step 2 of the two-step protocol (`python -m mylattice.ml condition`): the geometry of\n"
-                f"# {args.fit}\n# pinned to +-{args.rel_a:g} (lattice constants) and +-{args.angle:g} deg (angles); "
-                f"amplitudes, coefficients and decay free.\n# Derived from {args.config}.\n")
+                f"# {args.fit}\n# pinned to {windows};\n# amplitudes, coefficients and decay free. "
+                f"Derived from {args.config}.\n")
         yaml.safe_dump(new, f, sort_keys=False, default_flow_style=None)
     print(f"wrote {args.out}")
 
@@ -436,6 +475,11 @@ def main(argv=None):
     p = sub.add_parser("condition", help="step-2 config: geometry pinned near a step-1 fit, amplitudes free")
     p.add_argument("config", help="step-1 config")
     p.add_argument("--fit", required=True, help="fit.json of the step-1 inference or refinement")
+    p.add_argument("--widths", choices=["network", "fixed"], default="network",
+                   help="geometry windows: k sigma of the step-1 network posterior (report.json next to --fit or "
+                        "--report), or the fixed --rel-a / --angle")
+    p.add_argument("--report", help="report.json of the step-1 inference (default: next to --fit)")
+    p.add_argument("--k-sigma", type=float, default=3.0)
     p.add_argument("--rel-a", type=float, default=0.005, help="relative half width of the lattice-constant priors")
     p.add_argument("--angle", type=float, default=0.3, help="half width of the angle priors (degrees)")
     p.add_argument("--steps", type=int, default=20000, help="training steps of the step-2 network")

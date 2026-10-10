@@ -1,9 +1,11 @@
 #!/bin/bash
-# Two-step protocol for an experimental image, in one job: step-2 config from the step-1 fit of the image
-# (geometry pinned, amplitudes free), training of the step-2 network, test-set evaluation and inference.
-#   sbatch [--dependency=afterok:<post job>] slurm/two_step.sh CONFIG IMAGE [STEP1_FIT] [STEPS]
-# STEP1_FIT defaults to reports/<config name>/infer_experiment/fit.json (written by postprocess.sh with IMAGE).
-# Outputs: $MYLATTICE_ML_ROOT/configs/<name>_cond.yaml, runs/<name>_cond/, reports/<name>_cond/
+# Two-step protocol for one image, in one job (no gradient refinement):
+#   step 1  network of CONFIG (geometry): estimate + registry from the Fourier phases of the image
+#   step 2  config with the geometry pinned to 3 sigma of the step-1 posterior, network trained on the fly,
+#           test-set evaluation, estimate + registry (final result, with reconstruction)
+#   sbatch [--dependency=afterok:<job>] slurm/two_step.sh CONFIG IMAGE [TRUTH] [STEPS]
+# TRUTH (fit.json of a synthetic image): errors of both steps and the noise sweep at the true parameters.
+# Outputs: reports/<name>/step1/, configs/<name>_2step.yaml, runs/<name>_2step/, reports/<name>_2step/{step2,...}
 #SBATCH --job-name=mlat-2step
 #SBATCH --time=06:00:00
 #SBATCH --mem=32G
@@ -12,18 +14,26 @@
 #SBATCH --partition=gpu-h100-80g,gpu-a100-80g,gpu-h200-141g-short
 #SBATCH --output=/scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml/slurm_logs/%x-%j.out
 set -eo pipefail
-CONFIG=${1:?usage: sbatch two_step.sh CONFIG IMAGE [STEP1_FIT] [STEPS]}
-IMAGE=${2:?usage: sbatch two_step.sh CONFIG IMAGE [STEP1_FIT] [STEPS]}
+CONFIG=${1:?usage: sbatch two_step.sh CONFIG IMAGE [TRUTH] [STEPS]}
+IMAGE=${2:?usage: sbatch two_step.sh CONFIG IMAGE [TRUTH] [STEPS]}
+TRUTH=${3:-}
+STEPS=${4:-20000}
 source /scratch/phys/t30428-staff/adolfo/codes/mylattice/slurm/env.sh
 cd "$MYLATTICE_CODE"
 NAME=$(python -c "import yaml; print(yaml.safe_load(open('$CONFIG'))['name'])")
-FIT=${3:-$MYLATTICE_ML_ROOT/reports/$NAME/infer_experiment/fit.json}
-STEPS=${4:-20000}
-mkdir -p "$MYLATTICE_ML_ROOT/configs"
-COND="$MYLATTICE_ML_ROOT/configs/${NAME}_cond.yaml"
 ML="python -m mylattice.ml"
-$ML condition "$CONFIG" --fit "$FIT" --steps "$STEPS" --out "$COND"
-$ML train "$COND" --time-limit 330
-$ML evaluate "$COND" --split test --n 8192 --device cuda --out "$MYLATTICE_ML_ROOT/reports/${NAME}_cond"
-$ML infer "$COND" --image "$IMAGE" --iterations 800 --out "$MYLATTICE_ML_ROOT/reports/${NAME}_cond/infer_experiment"
+STEP1="$MYLATTICE_ML_ROOT/reports/$NAME/step1"
+REPORT="$MYLATTICE_ML_ROOT/reports/${NAME}_2step"
+mkdir -p "$MYLATTICE_ML_ROOT/configs" "$REPORT"
+COND="$MYLATTICE_ML_ROOT/configs/${NAME}_2step.yaml"
+
+$ML infer "$CONFIG" --image "$IMAGE" ${TRUTH:+--truth "$TRUTH"} --no-refine --out "$STEP1"
+$ML condition "$CONFIG" --fit "$STEP1/fit.json" --widths network --name "${NAME}_2step" ${TRUTH:+--reference "$TRUTH"} --steps "$STEPS" \
+    --out "$COND"
+$ML train "$COND" --time-limit 300
+$ML evaluate "$COND" --split test --n 8192 --device cuda --out "$REPORT"
+$ML infer "$COND" --image "$IMAGE" ${TRUTH:+--truth "$TRUTH"} --no-refine --out "$REPORT/step2"
+if [ -n "$TRUTH" ]; then
+  $ML noise-sweep "$COND" --device cuda --n 200 --refine-n 10 --iterations 400 --out "$REPORT/noise_sweep"
+fi
 echo "project folder: $(du -sh "$MYLATTICE_ML_ROOT" | cut -f1), $(find "$MYLATTICE_ML_ROOT" -type f | wc -l) files"

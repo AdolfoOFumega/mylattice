@@ -40,3 +40,26 @@ def test_condition_config_pins_the_geometry():
     assert new["system"]["coefficients"] == raw["system"]["coefficients"]
     assert new["reference_fit"]["lattices"]["HOPG"]["a"] == 2.42
     assert not math.isnan(float(sample["A"].sum()))
+
+
+def test_network_widths_from_the_step1_posterior():
+    from mylattice.ml.cli import network_widths
+    raw = yaml.safe_load(open(NIBR2_CONFIG))
+    report = {"network": {
+        "scalar": {"a.HOPG": {"value": 2.44, "low68": 2.432, "high68": 2.453},
+                   "a.NiBr2": {"value": 3.377, "low68": 3.3765, "high68": 3.3775},
+                   "a.stripe": {"value": 26.7, "low68": 26.45, "high68": 27.0}},
+        "angle": {"theta.NiBr2": {"value": 6.57, "std": 0.08}, "dtheta.HOPG": {"value": 4.9, "std": 0.3},
+                  "dtheta.stripe": {"value": 57.9, "std": 0.34}}}}
+    w = network_widths(report, raw)
+    assert abs(w["HOPG"]["a"] - 3 * 0.0105 / 2.44) < 1e-9          # 3 sigma
+    assert w["NiBr2"]["a"] == 0.002                                  # clipped at the lower bound
+    assert abs(w["NiBr2"]["angle"] - 0.24) < 1e-9 and abs(w["HOPG"]["angle"] - 0.9) < 1e-9
+    fit = {"lattices": {"HOPG": {"type": "honeycomb", "a": 2.44, "angle": 11.5, "amplitude": 0.7},
+                        "NiBr2": {"type": "triangular", "a": 3.377, "angle": 6.57, "amplitude": 1.0},
+                        "stripe": {"type": "stripe", "a": 26.7, "angle": 64.5, "amplitude": 0.04}},
+           "s": [1.0, 1.6, 0.1], "c": [0.0, 2.5, 5.0], "z": 4.0}
+    new = condition_config(raw, fit, widths=w)
+    lo, hi = new["system"]["lattices"][0]["a"]["log_uniform"]
+    assert abs(hi / 2.44 - 1 - w["HOPG"]["a"]) < 1e-9
+    MLConfig(new)

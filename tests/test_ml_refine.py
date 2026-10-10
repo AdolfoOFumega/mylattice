@@ -71,18 +71,13 @@ def test_moire_twins_keep_the_moire_wavevector(synthetic):
     G_h, G_n = shell(truth, 0), shell(truth, 1)
     diff = (G_h[:, None] - G_n[None]).reshape(-1, 2)
     q = diff[diff.norm(dim=-1).argmin()]
-    U, _ = ps.partner_sums(truth)                      # NiBr2 waves and sums of two (order 3)
     twins = ps.moire_twins(truth, max_twins=50)
     assert len(twins) >= 3
-    first_order = 0
     for label, twin in twins:
-        # the visible harmonic (here the first-order moire q) is kept, through some partner sum
-        d = (shell(twin, 0)[:, None] - U[None]).reshape(-1, 2)
+        # the visible harmonic (here the first-order moire q) is kept at the same order: partners rotated by 60 m
+        d = (shell(twin, 0)[:, None] - G_n[None]).reshape(-1, 2)
         assert float((d - q).norm(dim=-1).min()) < 1e-9, label
         assert not torch.allclose(twin["a"][0, 0], truth["a"][0, 0])
-        d1 = (shell(twin, 0)[:, None] - G_n[None]).reshape(-1, 2)
-        first_order += float((d1 - q).norm(dim=-1).min()) < 1e-9
-    assert first_order >= 2                            # partners rotated by 60 m, as before
 
 
 def test_moire_twins_through_a_cdw(tmp_path):

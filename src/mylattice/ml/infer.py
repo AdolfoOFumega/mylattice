@@ -102,6 +102,9 @@ def reference_init(pspace, config):
     return params
 
 
+SCREEN_TOLERANCE = 0.02         # real-space correlation within which candidate solutions count as equally good
+
+
 def run_inference(args, use_network=True, log=print):
     config = load_config(args.config)
     gen = SyntheticGenerator(config, "cpu")
@@ -159,34 +162,42 @@ def run_inference(args, use_network=True, log=print):
     log(f"  initial: real-space corr {before['real_space_corr']:.3f}, log-FFT corr {before['log_fft_corr']:.3f}, "
         f"peaks {before['peaks']}")
 
-    candidates = [(source, init)]
     if not getattr(args, "no_twins", False) and not args.no_refine:
-        candidates += pspace.moire_twins(init)
-    if len(candidates) > 1:
-        # equally good fits are possible (moire partner ambiguity): refine every candidate briefly, keep the
-        # ones within 0.01 of the best real-space correlation and choose the most plausible under the priors
-        screened = []
-        for label, params in candidates:
+        # equally good fits are possible (moire partner ambiguity). The source is refined first and the twins
+        # are built from its refined parameters, so that they differ from it only in the ambiguous lattice and
+        # keep the harmonics actually seen in the image; every twin is refined briefly, the candidates within
+        # SCREEN_TOLERANCE of the best real-space correlation (about the scatter of a short refinement) are kept
+        # and the most plausible under the priors is chosen
+        def screen(label, params, iterations):
             v = start(params)
             refiner.register(v)
-            refiner.fit(v, iterations=min(args.iterations, 300), lbfgs_steps=2, log=lambda m: None)
+            refiner.fit(v, iterations=iterations, lbfgs_steps=2, log=lambda m: None)
             m = image_metrics(refiner, v)
             phys = {k: x.detach() for k, x in v.physical().items()}
-            screened.append({"label": label, "variables": v, "real_space_corr": m["real_space_corr"],
-                             "log_fft_corr": m["log_fft_corr"], "prior_violation": pspace.prior_violation(phys),
-                             "lattice_offcentre": pspace.lattice_offcentre(phys),
-                             "lattices": {lat.name: {"a": float(phys["a"][0, l]), "angle": float(phys["alpha"][0, l])}
-                                          for l, lat in enumerate(pspace.system.lattices)}})
             log(f"  candidate {label}: real-space corr {m['real_space_corr']:.3f}, "
-                f"prior violation {screened[-1]['prior_violation']:.3f}")
+                f"prior violation {pspace.prior_violation(phys):.3f}")
+            return {"label": label, "variables": v, "real_space_corr": m["real_space_corr"],
+                    "log_fft_corr": m["log_fft_corr"], "prior_violation": pspace.prior_violation(phys),
+                    "lattice_offcentre": pspace.lattice_offcentre(phys),
+                    "lattices": {lat.name: {"a": float(phys["a"][0, l]), "angle": float(phys["alpha"][0, l])}
+                                 for l, lat in enumerate(pspace.system.lattices)}}
+
+        screened = [screen(source, init, args.iterations)]
+        refined_source = {k: x.detach().clone() for k, x in screened[0]["variables"].physical().items()}
+        screened += [screen(label, params, min(args.iterations, 300))
+                     for label, params in pspace.moire_twins(refined_source)]
+        variables = screened[0]["variables"]
+    else:
+        screened = []
+    if len(screened) > 1:
         best = max(c["real_space_corr"] for c in screened)
-        equivalent = [c for c in screened if c["real_space_corr"] >= best - 0.01]
+        equivalent = [c for c in screened if c["real_space_corr"] >= best - SCREEN_TOLERANCE]
         chosen = min(equivalent, key=lambda c: (round(c["prior_violation"], 3), c["lattice_offcentre"],
                                                 -c["real_space_corr"]))
         variables = chosen["variables"]
         report["candidates"] = [{k: v for k, v in c.items() if k != "variables"} | {"chosen": c is chosen}
                                 for c in screened]
-        log(f"  chosen: {chosen['label']} ({len(equivalent)} candidate(s) fit within 0.01)")
+        log(f"  chosen: {chosen['label']} ({len(equivalent)} candidate(s) fit within {SCREEN_TOLERANCE})")
     if not args.no_refine:
         refiner.fit(variables, iterations=args.iterations, log=log)
     with torch.no_grad():

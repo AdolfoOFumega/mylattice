@@ -463,8 +463,9 @@ class ParameterSpace:
         h = G_l - u, u a sum of up to order - 1 first-shell vectors of the reference and of the
         superstructures tied to it (first order: the moire G_l - G_ref; with a CDW, e.g. G_l - G_ref - q_CDW).
         The shortest such h (the long-wavelength, least damped harmonic) is kept and paired with every other
-        partner sum u': G_l' = h + u' explains the same harmonic with a different lattice constant and angle
-        (for u, u' single reference vectors: the partner rotated by 60 m). Returned for every untied
+        partner sum u' of the same composition (same number of waves of each partner lattice): G_l' = h + u'
+        explains the same harmonic at the same order with a different lattice constant and angle (for u, u'
+        single reference vectors: the partner rotated by 60 m). Returned for every untied
         hexagonal or square lattice l, at most max_twins per lattice, the most plausible under the
         priors first (prior violation, then distance of the lattice constants from the prior centres):
         [(label, params)].
@@ -491,6 +492,11 @@ class ParameterSpace:
             seen = {(round(float(p["a"][0, l]), 4), round(float(p["alpha"][0, l]) % period, 2))}
             found = []
             for jp in range(U.shape[0]):
+                if labels[jp] != labels[j]:
+                    # a partner sum of another composition would move h to another order, whose weight the
+                    # coefficients can absorb: such alternatives are not resolved by the image either, but are
+                    # not moire twins in the sense used here (same harmonic, same order)
+                    continue
                 Gp = h + U[jp]
                 a_new = g1 / float(Gp.norm())
                 if not 0.5 < a_new / float(p["a"][0, l]) < 2.0:

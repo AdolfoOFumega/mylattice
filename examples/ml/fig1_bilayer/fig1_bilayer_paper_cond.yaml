@@ -1,0 +1,131 @@
+# Step 2 of the two-step protocol (python -m mylattice.ml condition), pilot on the Fig. 1 worked example:
+# geometry pinned to the step-1 refined fit of fig1_worked_example/stm_artifacts (+-0.5 % lattice constants,
+# +-0.3 deg angles); amplitudes, coefficients and z keep the wide priors of fig1_bilayer_paper.yaml.
+# reference_fit = the true Fig. 1 parameters (noise sweep and synthetic examples measure errors against them).
+# Derived from examples/ml/fig1_bilayer/fig1_bilayer_paper.yaml.
+name: fig1_bilayer_paper_cond
+seed: 1
+device: auto
+system:
+  order: 3
+  reference: I
+  lattices:
+  - name: I
+    type: triangular
+    a:
+      log_uniform: [5.969714328390716, 6.029711457319266]
+    angle:
+      uniform: [-0.29038751927260253, 0.30961248072739744]
+    amplitude: {fixed: 1.0}
+  - name: II
+    type: triangular
+    a:
+      log_uniform: [4.975146311899517, 5.025147782370869]
+    angle:
+      relative_to: I
+      uniform: [14.690413237187405, 15.290413237187407]
+    amplitude:
+      log_uniform: [0.1, 5.0]
+  coefficients:
+    s:
+      2:
+        log_uniform: [0.01, 3.0]
+      3:
+        log_uniform: [0.01, 3.0]
+    c:
+      2:
+        log_uniform: [0.02, 10.0]
+      3:
+        log_uniform: [0.02, 10.0]
+  transfer:
+    kappa: 1.087
+    z:
+      uniform: [0.0, 4.0]
+    blur_sigma: {fixed: 0.0}
+image:
+  pixels: 256
+  pixel_size: 0.390625
+  fast_axis: x
+  bandlimit: true
+  preprocess: {plane_order: 1, line_level: median, clip_sigma: 5.0}
+  fft: {window: circular, alpha: 0.3, pad: 1, kmin: 0.1, kmax: 4.5}
+artifacts:
+  strength_ramp: {start: 0.3, steps: 2000}
+  drift: {max: 0.04}
+  white_noise:
+    std: [0.02, 0.8]
+    lowpass_px: [0.0, 1.0]
+  pink_noise:
+    prob: 0.6
+    std: [0.01, 0.4]
+    exponent: [1.0, 2.5]
+  line_jitter:
+    prob: 0.5
+    std_px: [0.0, 0.5]
+    ar: [0.0, 0.9]
+  line_gain:
+    prob: 0.3
+    std: [0.0, 0.1]
+    ar: [0.0, 0.9]
+  line_offsets:
+    prob: 0.8
+    std: [0.0, 0.4]
+    ar: [0.0, 0.95]
+  line_glitches:
+    prob: 0.3
+    count: [1, 20]
+    length_px: [5, 150]
+    amp: [1.0, 6.0]
+  tip_change:
+    prob: 0.1
+    gain: [0.7, 1.3]
+    extra_blur: [0.0, 0.6]
+  adsorbates:
+    prob: 0.5
+    count: [0, 6]
+    radius: [1.5, 6.0]
+    height: [-2.0, 6.0]
+    smear: [1.0, 3.0]
+  vacancies:
+    prob: 0.3
+    count: [0, 8]
+    radius: [1.0, 2.5]
+    depth: [0.5, 2.0]
+  inhomogeneity:
+    prob: 0.4
+    amp: [0.0, 0.25]
+  plane:
+    slope: [0.0, 3.0]
+    bow: [0.0, 1.0]
+  render_blur:
+    prob: 0.3
+    sigma_px: [0.0, 0.5]
+  quantize:
+    prob: 0.3
+    levels: 256
+    clip_frac: [0.0, 0.01]
+model: {preset: base, dropout: 0.1}
+train:
+  steps: 20000
+  batch_size: 256
+  lr: 0.001
+  min_lr: 1.0e-05
+  weight_decay: 0.05
+  warmup_steps: 1000
+  grad_clip: 1.0
+  amp: bf16
+  ema_decay: 0.999
+  loss: {beta: 0.5, mse_warmup_steps: 3000, aux_weight: 0.1}
+  val: {n: 8192, every: 1000, seed: 12345}
+  checkpoint_every: 2000
+  log_every: 200
+storage: {root: '${MYLATTICE_ML_ROOT}', max_gb: 20, max_files: 2000}
+reference_fit:
+  lattices:
+    I: {type: triangular, a: 6.0, angle: 0.0, amplitude: 1.0}
+    II: {type: triangular, a: 5.0, angle: 15.0, amplitude: 0.6}
+  s: [1.0, 0.1, 0.05]
+  c: [0.0, 0.2, 0.15]
+  z: 0.0
+  blur_sigma: 0.0
+output: runs/fig1_bilayer_paper_cond

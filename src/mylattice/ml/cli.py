@@ -93,6 +93,71 @@ def cmd_init_config(args):
     print(f"wrote {args.out}; check it with: python -m mylattice.ml check-config {args.out}")
 
 
+def condition_config(raw, fit, rel_a=0.005, angle=0.3, steps=20000, name=None, reference=None):
+    """
+    Step-2 config of the two-step protocol: the geometry (lattice constants and angles of every untied lattice)
+    pinned to +-rel_a and +-angle degrees around a step-1 result (fit.json of `infer`/`refine`), the amplitudes,
+    coefficients and decay kept free with their original priors, and a shorter training. The network trained on it
+    spends its capacity on the amplitudes; peak positions are known.
+
+    raw : dict of the step-1 YAML config; fit : dict (fit.json). Returns the new raw dict.
+    """
+    import copy
+    from .config import ANGLE_PERIODS
+    new = copy.deepcopy(raw)
+    lattices = new["system"]["lattices"]
+    fitted = fit["lattices"]
+
+    def near(value, period, center):
+        """value + k * period closest to center (rotations by the lattice period are symmetries)."""
+        return value + period * round((center - value) / period)
+
+    for lat in lattices:
+        if lat.get("tie") is not None:
+            continue
+        f = fitted[lat["name"]]
+        lattice_type = lat.get("type") or f.get("type")
+        lat["a"] = {"log_uniform": [f["a"] * (1 - rel_a), f["a"] * (1 + rel_a)]}
+        if "b" in lat or lattice_type == "rectangular":
+            b = f.get("b", f["a"])
+            lat["b"] = {"log_uniform": [b * (1 - rel_a), b * (1 + rel_a)]}
+        old = lat["angle"]
+        low, high = old["uniform"]
+        value = f["angle"] - fitted[old["relative_to"]]["angle"] if "relative_to" in old else f["angle"]
+        value = near(value, ANGLE_PERIODS[lattice_type], 0.5 * (low + high))
+        lat["angle"] = {**{k: v for k, v in old.items() if k != "uniform"}, "uniform": [value - angle, value + angle]}
+    new["name"] = name or f"{raw['name']}_cond"
+    new["output"] = f"runs/{new['name']}"
+    train = new.setdefault("train", {})
+    train.update(steps=steps, warmup_steps=min(train.get("warmup_steps", 2000), max(100, steps // 20)))
+    if "strength_ramp" in new.get("artifacts", {}):
+        new["artifacts"]["strength_ramp"]["steps"] = min(new["artifacts"]["strength_ramp"]["steps"], steps // 10)
+    new["reference_fit"] = {k: v for k, v in (reference or fit).items() if k in ("lattices", "s", "c", "z", "blur_sigma")}
+    return new
+
+
+def cmd_condition(args):
+    import yaml
+    from .config import MLConfig
+    with open(args.config) as f:
+        raw = yaml.safe_load(f)
+    with open(args.fit) as f:
+        fit = json.load(f)
+    reference = None
+    if args.reference:
+        with open(args.reference) as f:
+            reference = json.load(f)
+    new = condition_config(raw, fit, rel_a=args.rel_a, angle=args.angle, steps=args.steps, name=args.name,
+                           reference=reference)
+    MLConfig(new)                                         # validate
+    with open(args.out, "w") as f:
+        f.write(f"# Step 2 of the two-step protocol (`python -m mylattice.ml condition`): the geometry of\n"
+                f"# {args.fit}\n# pinned to +-{args.rel_a:g} (lattice constants) and +-{args.angle:g} deg (angles); "
+                f"amplitudes, coefficients and decay free.\n# Derived from {args.config}.\n")
+        yaml.safe_dump(new, f, sort_keys=False, default_flow_style=None)
+    print(f"wrote {args.out}")
+
+
 def cmd_check_config(args):
     from .generator import SyntheticGenerator
     config = _config(args.config)
@@ -367,6 +432,17 @@ def main(argv=None):
     p = sub.add_parser("check-config", help="priors, harmonic structure, reference fit")
     p.add_argument("config")
     p.set_defaults(func=cmd_check_config)
+
+    p = sub.add_parser("condition", help="step-2 config: geometry pinned near a step-1 fit, amplitudes free")
+    p.add_argument("config", help="step-1 config")
+    p.add_argument("--fit", required=True, help="fit.json of the step-1 inference or refinement")
+    p.add_argument("--rel-a", type=float, default=0.005, help="relative half width of the lattice-constant priors")
+    p.add_argument("--angle", type=float, default=0.3, help="half width of the angle priors (degrees)")
+    p.add_argument("--steps", type=int, default=20000, help="training steps of the step-2 network")
+    p.add_argument("--name", help="config name (default: <step-1 name>_cond)")
+    p.add_argument("--reference", help="fit.json used as reference_fit (default: the step-1 fit)")
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_condition)
 
     p = sub.add_parser("generate", help="write a fixed recipe set")
     p.add_argument("config")

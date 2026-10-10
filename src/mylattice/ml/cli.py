@@ -453,6 +453,8 @@ def main(argv=None):
         p.add_argument("--init", default="reference", help="reference (manual fit) or a fit.json")
         p.add_argument("--truth", help="true parameters (truth.json of `synth`): report the errors")
         p.add_argument("--no-refine", action="store_true")
+        p.add_argument("--no-twins", action="store_true", help="do not try the moire-twin solutions")
+        p.add_argument("--no-prior", action="store_true", help="refine without the network prior")
         p.add_argument("--iterations", type=int, default=600)
         p.add_argument("--out", default="inference")
         p.add_argument("--device", default="cpu")

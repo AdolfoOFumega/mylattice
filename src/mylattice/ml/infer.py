@@ -141,7 +141,15 @@ def run_inference(args, use_network=True, log=print):
     log(f"initial parameters from the {source}")
 
     refiner = Refiner(gen, exp)
-    variables = FitVariables(pspace, init)
+    scalar_prior = decoded["scalar"] if (use_network and not getattr(args, "no_prior", False)) else None
+
+    def start(params):
+        variables = FitVariables(pspace, params)
+        if scalar_prior is not None:
+            variables.set_prior(scalar_prior)
+        return variables
+
+    variables = start(init)
     score = refiner.register(variables)
     before = image_metrics(refiner, variables)
     report["initial"] = {"source": source, "params": pspace.to_dict(variables.physical()), "metrics": before,
@@ -151,6 +159,32 @@ def run_inference(args, use_network=True, log=print):
     log(f"  initial: real-space corr {before['real_space_corr']:.3f}, log-FFT corr {before['log_fft_corr']:.3f}, "
         f"peaks {before['peaks']}")
 
+    candidates = [(source, init)]
+    if not getattr(args, "no_twins", False) and not args.no_refine:
+        candidates += pspace.moire_twins(init)
+    if len(candidates) > 1:
+        # equally good fits are possible (moire partner ambiguity): refine every candidate briefly, keep the
+        # ones within 0.01 of the best real-space correlation and choose the most plausible under the priors
+        screened = []
+        for label, params in candidates:
+            v = start(params)
+            refiner.register(v)
+            refiner.fit(v, iterations=min(args.iterations, 300), lbfgs_steps=2, log=lambda m: None)
+            m = image_metrics(refiner, v)
+            phys = {k: x.detach() for k, x in v.physical().items()}
+            screened.append({"label": label, "variables": v, "real_space_corr": m["real_space_corr"],
+                             "log_fft_corr": m["log_fft_corr"], "prior_violation": pspace.prior_violation(phys),
+                             "lattices": {lat.name: {"a": float(phys["a"][0, l]), "angle": float(phys["alpha"][0, l])}
+                                          for l, lat in enumerate(pspace.system.lattices)}})
+            log(f"  candidate {label}: real-space corr {m['real_space_corr']:.3f}, "
+                f"prior violation {screened[-1]['prior_violation']:.3f}")
+        best = max(c["real_space_corr"] for c in screened)
+        equivalent = [c for c in screened if c["real_space_corr"] >= best - 0.01]
+        chosen = min(equivalent, key=lambda c: (c["prior_violation"], -c["real_space_corr"]))
+        variables = chosen["variables"]
+        report["candidates"] = [{k: v for k, v in c.items() if k != "variables"} | {"chosen": c is chosen}
+                                for c in screened]
+        log(f"  chosen: {chosen['label']} ({len(equivalent)} candidate(s) fit within 0.01)")
     if not args.no_refine:
         refiner.fit(variables, iterations=args.iterations, log=log)
     with torch.no_grad():

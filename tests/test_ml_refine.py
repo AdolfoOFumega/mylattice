@@ -60,3 +60,32 @@ def test_refinement_from_a_perturbed_start(synthetic):
     assert abs(twist - 5.0) < 0.2
     sigma = refiner.laplace(variables)
     assert "a.NiBr2" in sigma and sigma["a.NiBr2"]["std"] > 0
+
+
+def test_moire_twins_keep_the_moire_wavevector(synthetic):
+    from mylattice.ml.params import _first_shell
+    gen, truth, _ = synthetic
+    ps = gen.pspace
+    shell = lambda p, l: _first_shell(ps.system.lattices[l].lattice_type, p["a"][:1, l], p["b"][:1, l],  # noqa: E731
+                                      p["alpha"][:1, l], ps.first_indices[l])[0]
+    G_h, G_n = shell(truth, 0), shell(truth, 1)
+    diff = (G_h[:, None] - G_n[None]).reshape(-1, 2)
+    q = diff[diff.norm(dim=-1).argmin()]
+    twins = ps.moire_twins(truth)
+    assert len(twins) >= 3
+    for label, twin in twins:
+        d = (shell(twin, 0)[:, None] - G_n[None]).reshape(-1, 2)
+        assert float((d - q).norm(dim=-1).min()) < 1e-9, label
+        assert not torch.allclose(twin["a"][0, 0], truth["a"][0, 0])
+
+
+def test_network_prior_penalty(synthetic):
+    gen, truth, _ = synthetic
+    variables = FitVariables(gen.pspace, truth)
+    sd = torch.tensor([0.3], dtype=torch.float64)
+    scalars = {"A.HOPG": (None, sd, None, None), "s2": (None, sd, None, None), "z": (None, sd, None, None)}
+    variables.set_prior(scalars, weight=1.0)
+    assert float(variables.prior_penalty()) == 0.0
+    with torch.no_grad():
+        variables.u["logs"][0] += 0.3 / 0.08                    # one prior std in log s2
+    assert abs(float(variables.prior_penalty()) - 0.5) < 1e-9

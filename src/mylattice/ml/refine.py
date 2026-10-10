@@ -73,6 +73,40 @@ class FitVariables:
         }
         # normalized displacements u: value = init + STEP * u (only free entries move)
         self.u = {k: torch.zeros_like(v, requires_grad=True) for k, v in self.init.items()}
+        self.prior = None
+        self.prior_weight = 0.0
+
+    def set_prior(self, scalars, weight=10.0):
+        """
+        Gaussian prior on the amplitude-type variables (A, s_n, c_n, z), centred at the initial values,
+        with the widths of a network posterior: `scalars` is ParameterSpace.decode(...)["scalar"].
+
+        The prior keeps the refinement from drifting along directions that the image does not constrain
+        (z against the amplitudes, s_n against c_n). `weight` scales it against the per-pixel likelihood
+        (> 1 accounts for correlated, non-white residuals). Geometry has no prior.
+        """
+        names = [lat.name for lat in self.pspace.system.lattices]
+        sigma = {k: torch.full_like(v, float("inf")) for k, v in self.init.items()}
+        dz_dzeta = 1.0 / (1.0 + math.exp(-float(self.init["zeta"][0])))
+        for name, (value, t_sd, low, high) in scalars.items():
+            sd = float(t_sd.reshape(-1)[0])
+            if name.startswith("A."):
+                sigma["logA"][names.index(name[2:])] = sd / STEP["logA"]
+            elif name[0] in "sc" and name[1:].isdigit():
+                sigma["logs" if name[0] == "s" else "logc"][int(name[1:]) - 2] = sd / STEP["log" + name[0]]
+            elif name == "z":
+                sigma["zeta"][0] = sd / dz_dzeta / STEP["zeta"]
+        self.prior = {k: v for k, v in sigma.items() if torch.isfinite(v).any()}
+        self.prior_weight = float(weight)
+
+    def prior_penalty(self):
+        """0.5 sum (u / sigma)^2 over the variables with a prior."""
+        total = torch.zeros((), dtype=torch.float64)
+        for k, sigma in (self.prior or {}).items():
+            mask = torch.isfinite(sigma) & self.free[k]
+            if mask.any():
+                total = total + 0.5 * ((self.u[k][mask] / sigma[mask]) ** 2).sum()
+        return total
 
     def value(self, name):
         return self.init[name] + STEP[name] * self.u[name] * self.free[name]
@@ -208,10 +242,15 @@ class Refiner:
     def loss(self, variables, kind, smooth):
         sim = self.simulate(variables)
         if kind == "fft":
-            return self.fft_loss(sim, variables, smooth)
-        if kind == "real":
-            return self.real_loss(sim)
-        return self.fft_loss(sim, variables, smooth) + 0.5 * self.real_loss(sim)
+            loss = self.fft_loss(sim, variables, smooth)
+        elif kind == "real":
+            loss = self.real_loss(sim)
+        else:
+            loss = self.fft_loss(sim, variables, smooth) + 0.5 * self.real_loss(sim)
+        if variables.prior:
+            # the data terms are per-pixel averages of a negative log-likelihood
+            loss = loss + variables.prior_weight * variables.prior_penalty() / self.exp.numel()
+        return loss
 
     def register(self, variables):
         """Initial translations from the off-grid Fourier coefficients of the experiment."""

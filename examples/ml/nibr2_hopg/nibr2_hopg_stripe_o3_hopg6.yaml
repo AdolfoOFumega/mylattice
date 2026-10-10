@@ -1,0 +1,104 @@
+# Targeted inference for NiBr2 on HOPG with the multiferroic stripe (paper Fig. 2).
+#
+# v2: HOPG prior +-6 % (removes the twin moire-partner solution, a_HOPG ~ 2.85 A).
+# Lattice constants are priors in *image* units: the scanner calibration of the
+# experiment is uncertain (the PNG gives a_NiBr2 / a_HOPG ~ 1.40 against 1.50 in bulk),
+# so the priors are wide and independent. Calibrated values use HOPG (2.461 A).
+name: nibr2_hopg_stripe_o3_hopg6
+seed: 1
+device: auto
+
+system:
+  order: 3
+  reference: NiBr2                          # gauge: A = 1, s1 = 1; global-angle reference
+  calibration: {lattice: HOPG, a: 2.461}
+  lattices:
+    - name: HOPG
+      material: graphite                    # honeycomb, nominal 2.461 A
+      a: {rel: 0.06}                        # graphite is known: only the scanner calibration (+-6 %)
+      angle: {relative_to: NiBr2, uniform: [-30.0, 30.0]}     # twist, period 60
+      amplitude: {log_uniform: [0.02, 3.0]}
+    - name: NiBr2
+      material: NiBr2                       # triangular, nominal 3.70 A
+      a: {log_uniform: [3.0, 4.2]}
+      angle: {uniform: [0.0, 60.0]}
+      amplitude: {fixed: 1.0}
+    - name: stripe
+      type: stripe
+      a: {log_uniform: [15.0, 45.0]}
+      angle: {relative_to: NiBr2, uniform: [0.0, 180.0]}
+      amplitude: {log_uniform: [0.01, 2.0]}
+  coefficients:                             # s1 = 1 (gauge), c1 = 0
+    s: {2: {log_uniform: [0.02, 5.0]}, 3: {log_uniform: [0.01, 3.0]}}
+    c: {2: {log_uniform: [0.05, 30.0]}, 3: {log_uniform: [0.02, 15.0]}}
+  transfer:
+    kappa: 1.087                            # 1/A, work function 4.5 eV
+    z: {uniform: [0.0, 5.0]}                # effective tip-sample distance (A)
+    blur_sigma: {fixed: 0.0}                # Gaussian broadening off: the vacuum decay does it
+
+image:
+  pixels: 256
+  pixel_size: 0.498                         # 380 px x 0.3356 A/px / 256 (cropped PNG)
+  fast_axis: x
+  bandlimit: true
+  preprocess: {plane_order: 1, line_level: median, clip_sigma: 5.0}
+  fft: {window: circular, alpha: 0.3, pad: 1, kmin: 0.10, kmax: 4.5}
+
+artifacts:
+  strength_ramp: {start: 0.3, steps: 10000}
+  drift: {max: 0.06}
+  white_noise: {std: [0.02, 0.6], lowpass_px: [0.0, 1.5]}      # band-limited noise floor
+  pink_noise: {prob: 0.8, std: [0.01, 0.5], exponent: [1.0, 2.5]}
+  line_jitter: {prob: 0.7, std_px: [0.0, 0.6], ar: [0.0, 0.9]}      # lateral shift of scan lines
+  line_gain: {prob: 0.5, std: [0.0, 0.15], ar: [0.0, 0.9]}
+  line_offsets: {prob: 0.9, std: [0.0, 0.5], ar: [0.0, 0.95]}
+  line_glitches: {prob: 0.4, count: [1, 40], length_px: [5, 200], amp: [1.0, 8.0]}
+  tip_change: {prob: 0.15, gain: [0.6, 1.4], extra_blur: [0.0, 0.8]}
+  adsorbates: {prob: 0.6, count: [0, 8], radius: [1.5, 6.0], height: [-2.0, 6.0], smear: [1.0, 4.0]}
+  vacancies: {prob: 0.3, count: [0, 10], radius: [1.0, 2.5], depth: [0.5, 2.0]}
+  inhomogeneity: {prob: 0.5, amp: [0.0, 0.3]}
+  plane: {slope: [0.0, 3.0], bow: [0.0, 1.0]}
+  render_blur: {prob: 0.5, sigma_px: [0.0, 0.6]}
+  quantize: {prob: 0.7, levels: 256, clip_frac: [0.0, 0.01]}
+
+model: {preset: base, dropout: 0.1}
+
+train:
+  steps: 100000
+  batch_size: 256
+  lr: 1.0e-3
+  min_lr: 1.0e-5
+  weight_decay: 0.05
+  warmup_steps: 2000
+  grad_clip: 1.0
+  amp: bf16
+  ema_decay: 0.999
+  loss: {beta: 0.5, mse_warmup_steps: 3000, aux_weight: 0.1}
+  val: {n: 8192, every: 1000, seed: 12345}
+  checkpoint_every: 2000
+  log_every: 100
+
+storage:
+  root: ${MYLATTICE_ML_ROOT}                # Triton: /scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml
+  max_gb: 20
+  max_files: 2000
+
+experiment:
+  path: "/home/adolfo/calculos/High-order moire modulations/Figures_paper/Figure_NiBr2_HOPG/results_Ales/A241207.231314.png"
+  colormap: luminance                       # black -> blue -> white, monotonic in luminance
+  scale_bar: {length_A: 50.0}               # 5 nm bar burned into the image (detected)
+  origin: upper                             # PNG row 0 is the top of the scan
+  crop: {rows: [0, 380], cols: [13, 393]}   # PNG pixels, excludes the scale bar
+
+reference_fit:                              # manual fit, Figure_NiBr2_HOPG/calculations/main.py
+  lattices:
+    HOPG: {a: 2.456, angle: 11.5, amplitude: 0.3}
+    NiBr2: {a: 3.42, angle: 6.5, amplitude: 1.0}
+    stripe: {a: 27.7, angle: 63.5, amplitude: 0.2}
+  s: [1.0, 0.8, 0.4]
+  c: [0.0, 5.0, 2.0]
+  z: 0.0
+  blur_sigma: 0.844                         # the 1.2 px smearing of the 200 px / 140 A grid (~ z_eff 1.7 A)
+  grid: {pixels: 200, scan_size: 140.0, endpoint: true}
+
+output: runs/nibr2_hopg_stripe_o3_hopg6

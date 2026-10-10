@@ -463,6 +463,24 @@ class HarmonicStructure:
         orders[self.is_dc] = 0
         return orders
 
+    def projected(self):
+        """
+        Copy in which every order contributes only the harmonics that first appear at that order.
+
+        In the full model a product of order n also adds to wavevectors already present at lower
+        orders (phi^3 adds to the Bragg peaks, phi_I^2 phi_II to the moire peaks), which couples
+        the coefficients of different orders. Here the (tuple, key) terms with
+        tuple_order > key_min_order are dropped, so that each peak family depends on one order only.
+        """
+        keep = self.tuple_order[self.term_tuple] == self.key_min_order[self.term_key]
+        obj = self.__class__.__new__(self.__class__)
+        obj.__dict__.update(self.__dict__)
+        obj.term_tuple = self.term_tuple[keep]
+        obj.term_key = self.term_key[keep]
+        obj.term_value = self.term_value[keep]
+        obj._set_derived()
+        return obj
+
     def to_dense(self):
         """Dense (T, K) complex matrix K_{t,key}."""
         dense = np.zeros((self.n_tuples, self.n_keys), dtype=complex)

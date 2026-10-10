@@ -4,9 +4,8 @@
 # field of view of Fig. 1. The lattice-constant priors do not overlap ("I" is the larger lattice),
 # which removes the label-switching ambiguity of two lattices of the same type.
 #
-# reference_fit = Fig. 1 exactly: the old h_factor model PWs + h sum_n PWs^n (intensities 0.10 / 0.25,
-# h = 0.2) is A = 2 I, s_n = h, c_2 = 2 h, c_3 = 3 h; in the gauge A_I = 1 (6 A lattice) this gives
-# A_II = 0.4, s = [1, 0.1, 0.05], c = [0, 0.2, 0.15] (verified to 3e-16).
+# reference_fit = Figure 1 of the paper, recomputed with the current model (Eq. 7):
+# Figures_paper/Figure_1/new_calculation/main.py (A = [1, 0.6], s = [1, 0.1, 0.05], c = [0, 0.2, 0.15]).
 name: fig1_bilayer_paper
 seed: 1
 device: auto
@@ -77,10 +76,10 @@ storage:
   max_gb: 20
   max_files: 2000
 
-reference_fit:                              # Fig. 1 of the paper (exact mapping, see header)
+reference_fit:                              # Fig. 1 of the paper (new_calculation/main.py)
   lattices:
     I: {a: 6.0, angle: 0.0, amplitude: 1.0}
-    II: {a: 5.0, angle: 15.0, amplitude: 0.4}
+    II: {a: 5.0, angle: 15.0, amplitude: 0.6}
   s: [1.0, 0.1, 0.05]
   c: [0.0, 0.2, 0.15]
   z: 0.0

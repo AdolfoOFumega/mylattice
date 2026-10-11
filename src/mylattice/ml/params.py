@@ -3,6 +3,9 @@
 Physical parameters of a batch (all float64 tensors):
     a, b, alpha, A : (B, L)   lattice constants (b = a except rectangular), alpha in degrees, amplitudes
     s, c           : (B, N)   self/cross factors of orders 1..N (s[:, 0] = 1, c[:, 0] = 0: gauge)
+    beta, gamma    : (B,)     exponential coefficient law only (system.coefficient_model == 'exponential'):
+                              s_n = beta^(n-1)/n!, c_n = gamma beta^(n-1)/n! (cross products also weighted by the
+                              multinomial n!/prod m_l! in the spectrum); s and c are then derived
     z, blur        : (B,)     vacuum-decay distance and spectral Gaussian blur (Angstrom)
     frac           : (B, L, 2) translations (fractional coordinates; nuisance)
     drift          : (B, 2)   traceless-symmetric strain (e1, e2) of the scan: r_sample = M r_image
@@ -47,6 +50,17 @@ def apply_ties(params, ties):
     return params
 
 
+def exponential_factors(beta, gamma, N):
+    """Self and cross factors (B, N) of the exponential law from beta, gamma (B,) (autograd safe)."""
+    cols_s = [torch.ones_like(beta)]
+    cols_c = [torch.zeros_like(beta)]
+    for n in range(2, N + 1):
+        f = beta ** (n - 1) / math.factorial(n)
+        cols_s.append(f)
+        cols_c.append(gamma * f)
+    return torch.stack(cols_s, dim=1), torch.stack(cols_c, dim=1)
+
+
 class ParameterSpace:
     """Priors and target encoding of one SystemSpec (see module docstring)."""
 
@@ -67,11 +81,17 @@ class ParameterSpace:
                 self.scalars.append((f"b.{lattice.name}", lattice.b, "b", l))
             if l != ref and not lattice.amplitude.is_fixed:
                 self.scalars.append((f"A.{lattice.name}", lattice.amplitude, "A", l))
-        for n in range(2, self.N + 1):
-            if not system.s[n].is_fixed:
-                self.scalars.append((f"s{n}", system.s[n], "s", n))
-            if not system.c[n].is_fixed:
-                self.scalars.append((f"c{n}", system.c[n], "c", n))
+        self.exponential = system.coefficient_model == "exponential"
+        if self.exponential:
+            for name, prior in (("beta", system.beta), ("gamma", system.gamma)):
+                if not prior.is_fixed:
+                    self.scalars.append((name, prior, name, 0))
+        else:
+            for n in range(2, self.N + 1):
+                if not system.s[n].is_fixed:
+                    self.scalars.append((f"s{n}", system.s[n], "s", n))
+                if not system.c[n].is_fixed:
+                    self.scalars.append((f"c{n}", system.c[n], "c", n))
         if not system.z.is_fixed:
             self.scalars.append(("z", system.z, "z", 0))
         if not system.blur.is_fixed:
@@ -140,12 +160,19 @@ class ParameterSpace:
         alpha_ref = self._sample_prior(system.lattices[self.ref].angle, n, gen)
         alpha = torch.stack([alpha_ref if l == self.ref else alpha_ref + self._sample_prior(lat.angle, n, gen)
                              for l, lat in enumerate(system.lattices)], dim=1)
-        s = torch.ones(n, N, dtype=torch.float64, device=dev)
-        c = torch.zeros(n, N, dtype=torch.float64, device=dev)
-        for k in range(2, N + 1):
-            s[:, k - 1] = self._sample_prior(system.s[k], n, gen)
-            c[:, k - 1] = self._sample_prior(system.c[k], n, gen)
-        params = {"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c,
+        extra = {}
+        if self.exponential:
+            beta = self._sample_prior(system.beta, n, gen)
+            gamma = self._sample_prior(system.gamma, n, gen)
+            s, c = exponential_factors(beta, gamma, N)
+            extra = {"beta": beta, "gamma": gamma}
+        else:
+            s = torch.ones(n, N, dtype=torch.float64, device=dev)
+            c = torch.zeros(n, N, dtype=torch.float64, device=dev)
+            for k in range(2, N + 1):
+                s[:, k - 1] = self._sample_prior(system.s[k], n, gen)
+                c[:, k - 1] = self._sample_prior(system.c[k], n, gen)
+        params = {"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c, **extra,
                   "z": self._sample_prior(system.z, n, gen),
                   "blur": self._sample_prior(system.blur, n, gen),
                   "frac": torch.rand(n, L, 2, generator=gen, dtype=torch.float64, device=dev)}
@@ -289,11 +316,17 @@ class ParameterSpace:
         b = torch.stack([get_scalar(f"b.{lat.name}", lat.b) if lat.b is not None else a[:, l]
                          for l, lat in enumerate(system.lattices)], dim=1)
         A = torch.stack([get_scalar(f"A.{lat.name}", lat.amplitude) for lat in system.lattices], dim=1)
-        s = torch.ones(n, N, dtype=torch.float64)
-        c = torch.zeros(n, N, dtype=torch.float64)
-        for k in range(2, N + 1):
-            s[:, k - 1] = get_scalar(f"s{k}", system.s[k])
-            c[:, k - 1] = get_scalar(f"c{k}", system.c[k])
+        extra = {}
+        if self.exponential:
+            beta, gamma = get_scalar("beta", system.beta), get_scalar("gamma", system.gamma)
+            s, c = exponential_factors(beta, gamma, N)
+            extra = {"beta": beta, "gamma": gamma}
+        else:
+            s = torch.ones(n, N, dtype=torch.float64)
+            c = torch.zeros(n, N, dtype=torch.float64)
+            for k in range(2, N + 1):
+                s[:, k - 1] = get_scalar(f"s{k}", system.s[k])
+                c[:, k - 1] = get_scalar(f"c{k}", system.c[k])
 
         reference = system.lattices[self.ref]
         alpha_ref = angles[f"theta.{reference.name}"][0] if f"theta.{reference.name}" in angles else \
@@ -325,7 +358,7 @@ class ParameterSpace:
         drift = torch.zeros(n, 2, dtype=torch.float64)
         if aux:
             drift = torch.stack([aux.get("drift.e1", drift[:, 0]), aux.get("drift.e2", drift[:, 1])], dim=1)
-        return apply_ties({"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c,
+        return apply_ties({"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c, **extra,
                            "z": get_scalar("z", system.z), "blur": get_scalar("blur", system.blur),
                            "frac": torch.zeros(n, L, 2, dtype=torch.float64), "drift": drift}, self.ties)
 
@@ -344,18 +377,28 @@ class ParameterSpace:
                          dtype=torch.float64)
         alpha = torch.tensor([[lattices[lat.name]["angle"] for lat in system.lattices]], dtype=torch.float64)
         A = torch.tensor([[lattices[lat.name].get("amplitude", 1.0) for lat in system.lattices]], dtype=torch.float64)
-        s = torch.ones(1, self.N, dtype=torch.float64)
-        c = torch.zeros(1, self.N, dtype=torch.float64)
-        for k in range(2, self.N + 1):
-            # orders missing from the dict (e.g. an order-3 fit used for an order-4 model): centre of the prior
-            s[0, k - 1] = fit["s"][k - 1] if k - 1 < len(fit["s"]) else system.s[k].center()
-            c[0, k - 1] = fit["c"][k - 1] if k - 1 < len(fit["c"]) else system.c[k].center()
+        extra = {}
+        if self.exponential:
+            # beta, gamma of an exponential-law fit; otherwise the centre of the priors
+            beta = torch.tensor([float(fit.get("beta", system.beta.value if system.beta.is_fixed
+                                                else system.beta.center()))], dtype=torch.float64)
+            gamma = torch.tensor([float(fit.get("gamma", system.gamma.value if system.gamma.is_fixed
+                                                  else system.gamma.center()))], dtype=torch.float64)
+            s, c = exponential_factors(beta, gamma, self.N)
+            extra = {"beta": beta, "gamma": gamma}
+        else:
+            s = torch.ones(1, self.N, dtype=torch.float64)
+            c = torch.zeros(1, self.N, dtype=torch.float64)
+            for k in range(2, self.N + 1):
+                # orders missing from the dict (e.g. an order-3 fit used for an order-4 model): centre of the prior
+                s[0, k - 1] = fit["s"][k - 1] if k - 1 < len(fit["s"]) else system.s[k].center()
+                c[0, k - 1] = fit["c"][k - 1] if k - 1 < len(fit["c"]) else system.c[k].center()
         frac = np.zeros((self.L, 2))
         given = np.asarray(fit.get("frac", []), dtype=float).reshape(-1, 2)
         frac[:min(len(given), self.L)] = given[:self.L]           # lattices missing from the dict: no translation
         frac = torch.tensor(frac, dtype=torch.float64).reshape(1, self.L, 2)
         drift = torch.tensor([fit.get("drift", [0.0, 0.0])], dtype=torch.float64)
-        params = {"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c,
+        params = {"a": a, "b": b, "alpha": alpha, "A": A, "s": s, "c": c, **extra,
                   "z": torch.tensor([float(fit.get("z", 0.0))], dtype=torch.float64),
                   "blur": torch.tensor([float(fit.get("blur_sigma", 0.0))], dtype=torch.float64),
                   "frac": frac, "drift": drift}
@@ -374,6 +417,12 @@ class ParameterSpace:
             out["lattices"][lat.name] = entry
         out["s"] = [float(v) for v in params["s"][i]]
         out["c"] = [float(v) for v in params["c"][i]]
+        if self.exponential:
+            # s, c above are derived; the cross products of order n carry the multinomial weights n!/prod m_l!
+            out["coefficient_model"] = "exponential"
+            out["cross_weights"] = "multinomial"
+            out["beta"] = float(params["beta"][i])
+            out["gamma"] = float(params["gamma"][i])
         out["z"] = float(params["z"][i])
         out["blur_sigma"] = float(params["blur"][i])
         out["frac"] = params["frac"][i].tolist()
@@ -570,7 +619,8 @@ class ParameterSpace:
             for l, lat in enumerate(system.lattices):
                 out[f"a_cal.{lat.name}"] = a[:, l] * factor
         if self.N >= 2:
-            out["c2_minus_2s2"] = params["c"][:, 1] - 2 * params["s"][:, 1]
+            # coefficient of the cross product phi_1 phi_2: c_2 (Eq. 7), 2 c_2 with multinomial weights
+            out["c2_minus_2s2"] = (2.0 if self.exponential else 1.0) * params["c"][:, 1] - 2 * params["s"][:, 1]
         return out
 
 

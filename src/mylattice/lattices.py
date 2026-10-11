@@ -271,12 +271,14 @@ def _resolve_factors(order, self_factors, cross_factors):
     return self_factors, cross_factors
 
 
-def _resolve_method(method, vacuum_decay, spectral_sigma):
+def _resolve_method(method, vacuum_decay, spectral_sigma, cross_weights="uniform"):
     """Choose between the exact harmonic spectrum and the legacy real-space products."""
     damped = bool(vacuum_decay) or bool(spectral_sigma)
     if method == "auto":
-        return "spectral" if damped else "realspace"
+        return "spectral" if (damped or cross_weights != "uniform") else "realspace"
     if method == "realspace":
+        if cross_weights != "uniform":
+            raise ValueError("cross_weights='multinomial' needs method='spectral' (or 'auto').")
         if damped:
             raise ValueError(
                 "vacuum_decay and spectral_sigma act on the exact harmonic spectrum: use "
@@ -423,7 +425,7 @@ class MultiLattice:
 
     def compute_spectrum(self, order=2, high_order=True, unique_order=False, self_factors=None,
                          cross_factors=None, vacuum_decay=True, z_tip=2.0, kappa=None,
-                         work_function=4.5, spectral_sigma=None, frac_shifts=None):
+                         work_function=4.5, spectral_sigma=None, frac_shifts=None, cross_weights="uniform"):
         """
         Exact list of the Fourier components of the density (see mylattice.spectral).
 
@@ -434,7 +436,7 @@ class MultiLattice:
         self_factors, cross_factors = _resolve_factors(order, self_factors, cross_factors)
         orders = included_orders(order, high_order, unique_order)
         structure = self.harmonic_structure(max(orders))
-        weights = structure.tuple_weights(self.intensity, self_factors, cross_factors, orders)
+        weights = structure.tuple_weights(self.intensity, self_factors, cross_factors, orders, cross_weights)
         coef_bare = structure.coefficients(weights, frac_shifts)
         q = structure.wavevectors(self.reciprocal_vectors())
         q_abs = np.hypot(q[:, 0], q[:, 1])
@@ -451,7 +453,7 @@ class MultiLattice:
                         high_order=True, order=2, unique_order=False, self_factors=None,
                         cross_factors=None, method="auto", vacuum_decay=True, z_tip=2.0, kappa=None,
                         work_function=4.5, spectral_sigma=None, frac_shifts=None, prune_tol=None,
-                        return_spectrum=False):
+                        return_spectrum=False, cross_weights="uniform"):
         """
         Density map of the multilattice structure, without writing files or plotting.
 
@@ -492,6 +494,13 @@ class MultiLattice:
             exact (0) without damping, 1e-10 with vacuum decay or spectral blur.
         return_spectrum : bool
             Also return the Spectrum (None for the real-space method).
+        cross_weights : str
+            'uniform' (default): every cross product of order n has the factor cross_factors[n-1]
+            (Eq. 7 of the paper). 'multinomial': cross products prod_l phi_l^m_l are also weighted by
+            n! / prod_l m_l!, as in the expansion of a nonlinearity of the total field; with
+            spectral.exponential_coefficients(beta, gamma, order) this is the exponential law
+            rho = gamma F(sum_l phi_l) + (1 - gamma) sum_l F(phi_l), F(x) = (exp(beta x) - 1) / beta.
+            Needs the spectral method.
 
         Returns
         -------
@@ -504,7 +513,7 @@ class MultiLattice:
         x = np.linspace(-scan_area/2, scan_area/2, grid_size)
         y = np.linspace(-scan_area/2, scan_area/2, grid_size)
         self_factors, cross_factors = _resolve_factors(order, self_factors, cross_factors)
-        method = _resolve_method(method, vacuum_decay, spectral_sigma)
+        method = _resolve_method(method, vacuum_decay, spectral_sigma, cross_weights)
 
         spectrum = None
         if method == "realspace":
@@ -516,7 +525,7 @@ class MultiLattice:
                                              self_factors=self_factors, cross_factors=cross_factors,
                                              vacuum_decay=vacuum_decay, z_tip=z_tip, kappa=kappa,
                                              work_function=work_function, spectral_sigma=spectral_sigma,
-                                             frac_shifts=frac_shifts)
+                                             frac_shifts=frac_shifts, cross_weights=cross_weights)
             if prune_tol is None:
                 prune_tol = 1e-10 if (vacuum_decay or spectral_sigma) else 0.0
             density = _normalize_minmax(spectrum.evaluate(x, y, prune_tol=prune_tol))
@@ -540,7 +549,7 @@ class MultiLattice:
     def get_density(self, grid_size=500,scan_area=200,gaussian_smearing=False,sigma=0.5,high_order=True,order=2,unique_order=False,self_factors=None,cross_factors=None,plot_density=True,cmap="copper", get_FFT=False,use_window=False, window="circular", wind_alpha=0.3, window_energy_normalize=True,
                     method="auto", vacuum_decay=True, z_tip=2.0, kappa=None, work_function=4.5,
                     spectral_sigma=None, prune_tol=None, save_txt=True, fft_txt_kspace=False, show=True,
-                    mark_orders=None, mark_threshold=1e-2, return_arrays=False):
+                    mark_orders=None, mark_threshold=1e-2, return_arrays=False, cross_weights="uniform"):
         """
         Get the electronic density formed by the multilattice structure.
 
@@ -551,7 +560,7 @@ class MultiLattice:
         ----------
         grid_size, scan_area, gaussian_smearing, sigma, high_order, order, unique_order,
         self_factors, cross_factors, method, vacuum_decay, z_tip, kappa, work_function,
-        spectral_sigma, prune_tol :
+        spectral_sigma, prune_tol, cross_weights :
             See compute_density. By default the vacuum decay is on (z_tip = 2 Angstrom);
             vacuum_decay=False reproduces the original (paper) calculation exactly.
         plot_density : bool
@@ -583,7 +592,7 @@ class MultiLattice:
             high_order=high_order, order=order, unique_order=unique_order, self_factors=self_factors,
             cross_factors=cross_factors, method=method, vacuum_decay=vacuum_decay, z_tip=z_tip,
             kappa=kappa, work_function=work_function, spectral_sigma=spectral_sigma,
-            prune_tol=prune_tol, return_spectrum=True)
+            prune_tol=prune_tol, return_spectrum=True, cross_weights=cross_weights)
         X, Y = np.meshgrid(x, y)
 
         title = "Electronic Density from MultiLattice Structure"
@@ -664,7 +673,7 @@ class MultiLattice:
               if spectrum is None:
                  spectrum = self.compute_spectrum(order=order, high_order=high_order, unique_order=unique_order,
                                                   self_factors=self_factors, cross_factors=cross_factors,
-                                                  vacuum_decay=False)
+                                                  vacuum_decay=False, cross_weights=cross_weights)
               self._mark_harmonics(spectrum, order if mark_orders is True else int(mark_orders),
                                    mark_threshold, kx, ky, save_txt)
 

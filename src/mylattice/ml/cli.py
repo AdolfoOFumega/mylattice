@@ -163,7 +163,9 @@ def condition_config(raw, fit, rel_a=0.005, angle=0.3, steps=20000, name=None, r
     train.update(steps=steps, warmup_steps=min(train.get("warmup_steps", 2000), max(100, steps // 20)))
     if "strength_ramp" in new.get("artifacts", {}):
         new["artifacts"]["strength_ramp"]["steps"] = min(new["artifacts"]["strength_ramp"]["steps"], steps // 10)
-    new["reference_fit"] = {k: v for k, v in (reference or fit).items() if k in ("lattices", "s", "c", "z", "blur_sigma")}
+    new["reference_fit"] = {k: v for k, v in (reference or fit).items()
+                            if k in ("lattices", "s", "c", "z", "blur_sigma", "beta", "gamma", "coefficient_model",
+                                     "cross_weights")}
     return new
 
 

@@ -8,6 +8,7 @@ import numpy as np
 import torch
 
 from .generator import SyntheticGenerator
+from .params import exponential_factors
 from .refine import FitVariables, Refiner
 
 
@@ -20,8 +21,13 @@ def perturb(params, gen, rel_a=0.02, angle=1.0, amp=1.5, dz=1.0):
     p["b"] = p["b"] * (1 + rel_a * u(1, L))
     p["alpha"] = p["alpha"] + angle * u(1, L)
     p["A"] = p["A"] * amp ** u(1, L)
-    p["s"][:, 1:] = p["s"][:, 1:] * amp ** u(1, N - 1)
-    p["c"][:, 1:] = p["c"][:, 1:] * amp ** u(1, N - 1)
+    if "beta" in p:                                   # exponential coefficient law: s, c follow from beta, gamma
+        p["beta"] = p["beta"] * amp ** u(1)
+        p["gamma"] = p["gamma"] * amp ** u(1)
+        p["s"], p["c"] = exponential_factors(p["beta"], p["gamma"], N)
+    else:
+        p["s"][:, 1:] = p["s"][:, 1:] * amp ** u(1, N - 1)
+        p["c"][:, 1:] = p["c"][:, 1:] * amp ** u(1, N - 1)
     p["z"] = (p["z"] + dz * u(1)).clamp_min(0.0)
     p["frac"] = torch.zeros_like(p["frac"])
     p["drift"] = torch.zeros_like(p["drift"])

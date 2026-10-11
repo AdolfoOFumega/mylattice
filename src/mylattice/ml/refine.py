@@ -18,18 +18,18 @@ import numpy as np
 import torch
 from scipy import ndimage
 
-from .params import apply_ties
+from .params import apply_ties, exponential_factors
 from .preprocess import level, standardize
 from .registry import estimate_registry
 
 # step scale of every variable group in the normalized parametrization
 STEP = {"loga": 0.004, "logb": 0.004, "alpha": 0.15, "drift": 0.004, "logA": 0.08, "logs": 0.08,
-        "logc": 0.08, "zeta": 0.1, "frac": 0.02, "gain": 0.05}
+        "logc": 0.08, "logbeta": 0.08, "loggamma": 0.08, "zeta": 0.1, "frac": 0.02, "gain": 0.05}
 
 STAGES = [
     dict(name="geometry", groups=["loga", "logb", "alpha", "drift", "gain"], loss="fft", smooth=2.0, steps=0.25),
-    dict(name="amplitudes", groups=["loga", "logb", "alpha", "drift", "gain", "logA", "logs", "logc", "zeta"],
-         loss="fft", smooth=1.0, steps=0.25),
+    dict(name="amplitudes", groups=["loga", "logb", "alpha", "drift", "gain", "logA", "logs", "logc", "logbeta",
+                                    "loggamma", "zeta"], loss="fft", smooth=1.0, steps=0.25),
     dict(name="registry", groups=["frac"], loss="real", smooth=0.0, steps=0.15),
     dict(name="all", groups=list(STEP), loss="both", smooth=0.5, steps=0.35),
 ]
@@ -49,14 +49,18 @@ class FitVariables:
         p = {k: v.detach().to(torch.float64).cpu().clone() for k, v in params.items()}
         self.base = p
         L, N = pspace.L, pspace.N
+        exponential = getattr(pspace, "exponential", False)
+        self.exponential = exponential
         self.free = {
             "loga": torch.tensor([not lat.a.is_fixed for lat in system.lattices]),
             "logb": torch.tensor([lat.b is not None and not lat.b.is_fixed for lat in system.lattices]),
             "alpha": torch.tensor([lat.tie is None for lat in system.lattices]),
             "logA": torch.tensor([l != pspace.ref and not lat.amplitude.is_fixed
                                   for l, lat in enumerate(system.lattices)]),
-            "logs": torch.tensor([not system.s[n].is_fixed for n in range(2, N + 1)]),
-            "logc": torch.tensor([not system.c[n].is_fixed for n in range(2, N + 1)]),
+            "logs": torch.tensor([not exponential and not system.s[n].is_fixed for n in range(2, N + 1)]),
+            "logc": torch.tensor([not exponential and not system.c[n].is_fixed for n in range(2, N + 1)]),
+            "logbeta": torch.tensor([exponential and not system.beta.is_fixed]),
+            "loggamma": torch.tensor([exponential and not system.gamma.is_fixed]),
             "zeta": torch.tensor([not system.z.is_fixed]),
             # a stripe is invariant along its lines: only its first fractional coordinate matters
             "frac": torch.tensor([[True, lat.lattice_type != "stripe"] for lat in system.lattices]),
@@ -67,6 +71,8 @@ class FitVariables:
             "loga": torch.log(p["a"][0]), "logb": torch.log(p["b"][0]), "alpha": p["alpha"][0].clone(),
             "logA": torch.log(p["A"][0].clamp_min(1e-8)), "logs": torch.log(p["s"][0, 1:].clamp_min(1e-8)),
             "logc": torch.log(p["c"][0, 1:].clamp_min(1e-8)),
+            "logbeta": torch.log(p["beta"][0:1].clamp_min(1e-8)) if exponential else torch.zeros(1, dtype=torch.float64),
+            "loggamma": torch.log(p["gamma"][0:1].clamp_min(1e-8)) if exponential else torch.zeros(1, dtype=torch.float64),
             "zeta": torch.tensor([_softplus_inverse(p["z"][0])], dtype=torch.float64),
             "frac": p["frac"][0].clone(), "drift": p["drift"][0].clone(),
             "gain": torch.zeros(1, dtype=torch.float64),
@@ -95,6 +101,8 @@ class FitVariables:
                 sigma["logA"][names.index(name[2:])] = sd / STEP["logA"]
             elif name[0] in "sc" and name[1:].isdigit():
                 sigma["logs" if name[0] == "s" else "logc"][int(name[1:]) - 2] = sd / STEP["log" + name[0]]
+            elif name in ("beta", "gamma"):
+                sigma["log" + name][0] = sd / STEP["log" + name]
             elif name == "z":
                 sigma["zeta"][0] = sd / dz_dzeta / STEP["zeta"]
         self.prior = {k: v for k, v in sigma.items() if torch.isfinite(v).any()}
@@ -118,8 +126,12 @@ class FitVariables:
         p["b"] = torch.where(self.free["logb"], torch.exp(self.value("logb")), p["a"][0])[None]
         p["alpha"] = self.value("alpha")[None]
         p["A"] = torch.exp(self.value("logA"))[None]
-        p["s"] = torch.cat([torch.ones(1, dtype=torch.float64), torch.exp(self.value("logs"))])[None]
-        p["c"] = torch.cat([torch.zeros(1, dtype=torch.float64), torch.exp(self.value("logc"))])[None]
+        if self.exponential:
+            p["beta"], p["gamma"] = torch.exp(self.value("logbeta")), torch.exp(self.value("loggamma"))
+            p["s"], p["c"] = exponential_factors(p["beta"], p["gamma"], self.pspace.N)
+        else:
+            p["s"] = torch.cat([torch.ones(1, dtype=torch.float64), torch.exp(self.value("logs"))])[None]
+            p["c"] = torch.cat([torch.zeros(1, dtype=torch.float64), torch.exp(self.value("logc"))])[None]
         p["z"] = torch.nn.functional.softplus(self.value("zeta"))
         p["frac"] = self.value("frac")[None]
         p["drift"] = self.value("drift")[None]
@@ -153,6 +165,8 @@ class FitVariables:
                     name = f"{k.replace('log', '')}.{lattice_names[row[0]]}"
                 elif k in ("logs", "logc"):
                     name = f"{k[3:]}{row[0] + 2}"
+                elif k in ("logbeta", "loggamma"):
+                    name = k[3:]
                 elif k == "frac":
                     name = f"frac.{lattice_names[row[0]]}.{row[1]}"
                 elif k == "drift":

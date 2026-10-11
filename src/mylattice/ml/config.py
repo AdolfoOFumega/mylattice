@@ -33,6 +33,9 @@ ANGLE_PERIODS = {"triangular": 60.0, "honeycomb": 60.0, "honeycomb_r": 60.0, "ho
 
 DEFAULT_S_PRIOR = {"log_uniform": [0.01, 3.0]}
 DEFAULT_C_PRIOR = {"log_uniform": [0.02, 30.0]}
+DEFAULT_BETA_PRIOR = {"log_uniform": [0.05, 8.0]}
+DEFAULT_GAMMA_PRIOR = {"log_uniform": [0.05, 20.0]}
+COEFFICIENT_MODELS = ("free", "exponential")
 
 
 class Prior:
@@ -199,12 +202,18 @@ class LatticeSpec:
 class SystemSpec:
     """Lattices, orders, self/cross coefficients and transfer (vacuum decay) priors."""
 
-    def __init__(self, order, lattices, reference, s, c, kappa, z, blur, calibration=None):
+    def __init__(self, order, lattices, reference, s, c, kappa, z, blur, calibration=None, coefficient_model="free",
+                 beta=None, gamma=None):
         self.order = order
         self.lattices = lattices
         self.reference = reference
         self.s = s
         self.c = c
+        # 'free': one s_n and one c_n per order (Eq. 7). 'exponential': s_n = beta^(n-1)/n!, cross products
+        # weighted by gamma beta^(n-1)/prod m_l! (rho = gamma F(sum phi) + (1 - gamma) sum F(phi_l))
+        self.coefficient_model = coefficient_model
+        self.beta = beta
+        self.gamma = gamma
         self.kappa = kappa
         self.z = z
         self.blur = blur
@@ -213,6 +222,11 @@ class SystemSpec:
     @property
     def names(self):
         return [lattice.name for lattice in self.lattices]
+
+    @property
+    def cross_weights(self):
+        """Weights of the cross products within an order: 'multinomial' for the exponential law."""
+        return "multinomial" if self.coefficient_model == "exponential" else "uniform"
 
     @property
     def reference_index(self):
@@ -252,7 +266,17 @@ class SystemSpec:
             elif lattice.relative_to != reference:
                 raise ValueError(f"{lattice.name}: angle needs `relative_to: {reference}`")
 
-        coefficients = spec.get("coefficients", {})
+        coefficients = spec.get("coefficients", {}) or {}
+        coefficient_model = coefficients.get("model", "free")
+        if coefficient_model not in COEFFICIENT_MODELS:
+            raise ValueError(f"coefficients.model must be one of {COEFFICIENT_MODELS}, not {coefficient_model!r}")
+        beta = gamma = None
+        if coefficient_model == "exponential":
+            beta = Prior.parse(coefficients.get("beta", DEFAULT_BETA_PRIOR), None, "beta")
+            gamma = Prior.parse(coefficients.get("gamma", DEFAULT_GAMMA_PRIOR), None, "gamma")
+            for prior, label in ((beta, "beta"), (gamma, "gamma")):
+                if (prior.value if prior.is_fixed else prior.low) <= 0:
+                    raise ValueError(f"coefficients.{label} must be positive")
         s_specs = coefficients.get("s", {}) or {}
         c_specs = coefficients.get("c", {}) or {}
         s, c = {}, {}
@@ -267,7 +291,7 @@ class SystemSpec:
         calibration = spec.get("calibration")
         if calibration is not None and calibration.get("lattice") not in names:
             raise ValueError(f"calibration lattice {calibration.get('lattice')!r} is not one of {names}")
-        return cls(order, lattices, reference, s, c, kappa, z, blur, calibration)
+        return cls(order, lattices, reference, s, c, kappa, z, blur, calibration, coefficient_model, beta, gamma)
 
     def templates(self):
         return [lattice.template(self.lattice(lattice.tie["to"]) if lattice.tie else None)

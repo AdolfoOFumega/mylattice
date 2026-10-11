@@ -28,7 +28,8 @@ class SyntheticGenerator:
         self.pspace = ParameterSpace(config.system, drift_max=drift)
         self.structure = config.system.structure()
         types = [lattice.lattice_type for lattice in config.system.lattices]
-        self.spectrum = TorchSpectrum(self.structure, types, kappa=config.system.kappa).to(self.device)
+        self.spectrum = TorchSpectrum(self.structure, types, kappa=config.system.kappa,
+                                      cross_weights=config.system.cross_weights).to(self.device)
         band = config.image["bandlimit"]
         self.bandlimit = tuple(band["taper"]) if band.get("enabled") else None
         self.artifacts = ArtifactModel(config.artifacts, self.grid, config.image["fast_axis"])

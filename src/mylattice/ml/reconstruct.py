@@ -164,6 +164,8 @@ def export_script(fit, path, grid, source=""):
               f"    self_factors=[{', '.join(f'{v:.5g}' for v in fit['s'])}],",
               f"    cross_factors=[{', '.join(f'{v:.5g}' for v in fit['c'])}],",
               f"    vacuum_decay=True, z_tip={fit['z']:.4f},",
+              *([f"    cross_weights='multinomial',  # exponential law: beta = {fit['beta']:.5g}, "
+                 f"gamma = {fit['gamma']:.5g}"] if fit.get("cross_weights") == "multinomial" else []),
               "    get_FFT=True, use_window=True, window='circular', mark_orders=True,",
               ")",
               "# Not represented by get_density:",

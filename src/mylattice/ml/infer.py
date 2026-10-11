@@ -69,6 +69,10 @@ def compare_with_truth(pspace, params, truth, i=0):
             twist_f = float(params["alpha"][i, l] - params["alpha"][i, ref])
             err = (twist_f - twist_t + 0.5 * lat.period) % lat.period - 0.5 * lat.period
             rows[f"twist.{lat.name}"] = {"true": twist_t, "fit": twist_t + err, "err_deg": err}
+    for key in ("beta", "gamma"):
+        if key in truth and key in params:
+            t, f = float(truth[key][0]), float(params[key][i])
+            rows[key] = {"true": t, "fit": f, "rel_err": f / t - 1 if t else None}
     for n in range(2, pspace.N + 1):
         for key in ("s", "c"):
             t, f = float(truth[key][0, n - 1]), float(params[key][i, n - 1])

@@ -34,6 +34,8 @@ evaluate many parameter sets without re-enumerating the harmonics:
 import hashlib
 from itertools import product
 
+import math
+
 import numpy as np
 
 KAPPA_PER_SQRT_EV = 0.5123167   # sqrt(2 m_e e)/hbar in 1/(Angstrom sqrt(eV))
@@ -115,6 +117,24 @@ def gaussian_blur_factor(q, sigma):
 
 
 # --- Orders and exponent tuples (legacy semantics of get_density) ---
+
+def exponential_coefficients(beta, gamma, order):
+    """
+    Self and cross factors of orders 1..order of the exponential law (use with cross_weights='multinomial').
+
+    With F(x) = (exp(beta x) - 1) / beta = sum_n beta^(n-1) / n! x^n, the density
+    rho = gamma F(sum_l phi_l) + (1 - gamma) sum_l F(phi_l) has the self factors s_n = beta^(n-1) / n! and the
+    cross products prod_l phi_l^m_l weighted by gamma beta^(n-1) / prod_l m_l!, i.e. cross factors
+    c_n = gamma beta^(n-1) / n! times the multinomial weights n! / prod_l m_l!.
+
+    Returns
+    -------
+    self_factors, cross_factors : lists of length order (s_1 = 1, c_1 = 0)
+    """
+    self_factors = [beta ** (n - 1) / math.factorial(n) for n in range(1, order + 1)]
+    cross_factors = [0.0] + [gamma * beta ** (n - 1) / math.factorial(n) for n in range(2, order + 1)]
+    return self_factors, cross_factors
+
 
 def exponent_tuples(n, n_lattices):
     """
@@ -409,14 +429,30 @@ class HarmonicStructure:
     def n_tuples(self):
         return len(self.tuples)
 
-    def tuple_weights(self, intensity, self_factors, cross_factors, orders=None):
+    def multinomial(self):
+        """
+        Multinomial weight n! / prod_l m_l! of every cross tuple (1 for self and first-order tuples).
+
+        These are the weights of the products prod_l phi_l^m_l in the expansion of (sum_l phi_l)^n, i.e. of a
+        nonlinearity of the total field (cross_weights='multinomial').
+        """
+        out = np.ones(self.n_tuples)
+        for t_index, (t, n) in enumerate(zip(self.tuples, self.tuple_order)):
+            if n > 1 and not self.tuple_is_self[t_index]:
+                out[t_index] = math.factorial(int(n)) / np.prod([math.factorial(int(m)) for m in t])
+        return out
+
+    def tuple_weights(self, intensity, self_factors, cross_factors, orders=None, cross_weights="uniform"):
         """
         Weights w_t = f_t prod_l (A_l / 2)^m_l of the exponent tuples.
 
         f_t is self_factors[0] at first order, self_factors[n-1] for self terms and
         cross_factors[n-1] for cross terms of order n. Tuples of orders not listed in
-        `orders` get zero weight.
+        `orders` get zero weight. cross_weights='multinomial' multiplies every cross tuple by
+        n! / prod_l m_l! (see multinomial); 'uniform' (default) is Eq. (7) of the paper.
         """
+        if cross_weights not in ("uniform", "multinomial"):
+            raise ValueError(f"cross_weights must be 'uniform' or 'multinomial', not {cross_weights!r}")
         amplitudes = 0.5 * np.asarray(intensity, dtype=float)
         weights = np.zeros(self.n_tuples)
         for t_index, (t, n) in enumerate(zip(self.tuples, self.tuple_order)):
@@ -427,6 +463,8 @@ class HarmonicStructure:
             else:
                 factor = cross_factors[n - 1]
             weights[t_index] = factor * np.prod(amplitudes ** t)
+        if cross_weights == "multinomial":
+            weights = weights * self.multinomial()
         return weights
 
     def coefficients(self, weights, frac_shifts=None):

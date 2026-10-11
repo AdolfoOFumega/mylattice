@@ -27,9 +27,10 @@ def fisher_analysis(generator, params, noise=0.2, projected=False, include_geome
     ps = generator.pspace
     structure = generator.structure.projected() if projected else generator.structure
     spectrum = TorchSpectrum(structure, [lat.lattice_type for lat in ps.system.lattices],
-                             kappa=ps.system.kappa).double()
+                             kappa=ps.system.kappa, cross_weights=ps.system.cross_weights).double()
     variables = FitVariables(ps, params)
-    groups = ["logA", "logs", "logc", "zeta"] + (["loga", "logb", "alpha"] if include_geometry else [])
+    groups = ["logA", "logs", "logc", "logbeta", "loggamma", "zeta"] + (["loga", "logb", "alpha"] if include_geometry
+                                                                      else [])
     for g in list(variables.free):
         if g not in groups:
             variables.free[g] = torch.zeros_like(variables.free[g])

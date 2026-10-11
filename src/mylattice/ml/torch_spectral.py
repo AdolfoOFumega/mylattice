@@ -71,9 +71,12 @@ class TorchSpectrum(torch.nn.Module):
         Lattice2D type of every lattice (fixes the conventions of a1, a2).
     kappa : float
         Wavefunction decay constant (1/Angstrom) of the vacuum decay.
+    cross_weights : str
+        'uniform' (Eq. 7) or 'multinomial' (cross products also weighted by n! / prod m_l!, see
+        HarmonicStructure.multinomial; the exponential coefficient law).
     """
 
-    def __init__(self, structure, lattice_types, kappa=1.087):
+    def __init__(self, structure, lattice_types, kappa=1.087, cross_weights="uniform"):
         super().__init__()
         if not structure.hermitian:
             raise ValueError("TorchSpectrum needs a Hermitian harmonic structure")
@@ -81,7 +84,8 @@ class TorchSpectrum(torch.nn.Module):
         self.order = structure.max_order
         self.lattice_types = list(lattice_types)
         self.kappa = float(kappa)
-        self.fingerprint = structure.fingerprint()
+        self.fingerprint = structure.fingerprint() + ("" if cross_weights == "uniform" else f"-{cross_weights}")
+        self.cross_weights = cross_weights
 
         half = np.flatnonzero(structure.half)
         dc = np.flatnonzero(structure.is_dc)
@@ -97,6 +101,10 @@ class TorchSpectrum(torch.nn.Module):
         self_like = structure.tuple_is_self | (order == 1)
         self.register_buffer("factor_index", torch.tensor(np.where(self_like, order - 1, N + order - 1),
                                                           dtype=torch.long))
+        weight = structure.multinomial() if cross_weights == "multinomial" else np.ones(structure.n_tuples)
+        if cross_weights not in ("uniform", "multinomial"):
+            raise ValueError(f"cross_weights must be 'uniform' or 'multinomial', not {cross_weights!r}")
+        self.register_buffer("tuple_weight", torch.tensor(weight, dtype=torch.float64))
         self.key_min_order = structure.key_min_order[half]
         self.key_lattice_mask = structure.key_lattice_mask[half]
 
@@ -123,7 +131,7 @@ class TorchSpectrum(torch.nn.Module):
         dtype = self.const_re.dtype
         amps, s, c = amps.to(dtype), s.to(dtype), c.to(dtype)
         amp_product = torch.prod((0.5 * amps)[:, None, :] ** self.exponents[None, :, :], dim=-1)   # (B, T)
-        factors = torch.cat([s, c], dim=1)[:, self.factor_index]                                  # (B, T)
+        factors = torch.cat([s, c], dim=1)[:, self.factor_index] * self.tuple_weight.to(dtype)   # (B, T)
         w = factors * amp_product
         c_re = w @ self.const_re
         c_im = w @ self.const_im

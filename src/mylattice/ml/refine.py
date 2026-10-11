@@ -272,15 +272,24 @@ class Refiner:
         """
         u = variables.u["frac"]
         optimizer = torch.optim.Adam([u], lr=lr)
+        scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps, eta_min=0.1 * lr)
         with torch.no_grad():
             before = float(self.loss(variables, "real", 0.0))
+        best, best_u = before, u.detach().clone()
         for _ in range(steps):
             optimizer.zero_grad()
             loss = self.loss(variables, "real", 0.0)
+            if float(loss.detach()) < best:         # loss of the current translations, before the step
+                best, best_u = float(loss), u.detach().clone()
             loss.backward()
             optimizer.step()
-        variables.u["frac"] = u.detach().clone().requires_grad_(True)
-        return before, float(loss.detach())
+            scheduler.step()
+        with torch.no_grad():
+            final = float(self.loss(variables, "real", 0.0))
+        if final < best:
+            best, best_u = final, u.detach().clone()
+        variables.u["frac"] = best_u.requires_grad_(True)  # never worse than the closed-form registry
+        return before, best
 
     def fit(self, variables, iterations=600, lbfgs_steps=8, log=print):
         history = []

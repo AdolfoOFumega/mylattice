@@ -1,0 +1,47 @@
+{
+ "lattices": {
+  "I": {
+   "type": "triangular",
+   "a": 6.0,
+   "angle": 0.0,
+   "amplitude": 1.0
+  },
+  "II": {
+   "type": "triangular",
+   "a": 5.0,
+   "angle": 15.0,
+   "amplitude": 0.62
+  }
+ },
+ "s": [
+  1.0,
+  0.16,
+  0.017066666666666667
+ ],
+ "c": [
+  0.0,
+  0.16,
+  0.017066666666666667
+ ],
+ "coefficient_model": "exponential",
+ "cross_weights": "multinomial",
+ "beta": 0.32,
+ "gamma": 1.0,
+ "z": 0.0,
+ "blur_sigma": 0.0,
+ "frac": [
+  [
+   0.0,
+   0.0
+  ],
+  [
+   0.0,
+   0.0
+  ]
+ ],
+ "drift": [
+  0.0,
+  0.0
+ ],
+ "note": "exponential-law version of the Fig. 1 truth: least squares on the clean standardized image (A_II 0.617, beta 0.320, gamma 1.02), rounded to A_II 0.62, beta 0.32, gamma 1.0; against the Fig. 1 image: residual rms 0.0618 of unit std, correlation 0.99809"
+}

@@ -1,0 +1,132 @@
+# 1T-TaSe2/HOPG at order 4 with the CDW as amplitude reference (A_CDW = 1) and TaSe2 tied to it (scale 1/sqrt13,
+# -13.9 deg) with a free amplitude down to 0.001: in images where the atoms are not resolved (dI/dV maps of
+# the CDW) the atomic wave can be weak. With TaSe2 as reference (A = 1 fixed) the atomic wave and its free
+# registry produced three dots per star of David in the reconstruction.
+name: tase2_hopg_cdwref_o4
+seed: 1
+device: auto
+system:
+  order: 4
+  reference: CDW
+  calibration: {lattice: HOPG, a: 2.461}
+  lattices:
+  - name: HOPG
+    material: graphite
+    a: {rel: 0.12}
+    angle:
+      relative_to: CDW
+      uniform: [-30.0, 30.0]
+    amplitude:
+      log_uniform: [0.01, 3.0]
+  - name: TaSe2
+    tie: {to: CDW, scale: 0.2773500981126146, angle: -13.897886248014}
+    amplitude:
+      log_uniform: [0.001, 1.0]
+  - name: CDW
+    type: triangular
+    a:
+      log_uniform: [11.0, 14.0]
+    angle:
+      uniform: [0.0, 60.0]
+    amplitude: {fixed: 1.0}
+  coefficients:
+    s:
+      2:
+        log_uniform: [0.01, 10.0]
+      3:
+        log_uniform: [0.003, 10.0]
+      4:
+        log_uniform: [0.001, 10.0]
+    c:
+      2:
+        log_uniform: [0.01, 30.0]
+      3:
+        log_uniform: [0.01, 100.0]
+      4:
+        log_uniform: [0.01, 300.0]
+  transfer:
+    kappa: 1.087
+    z:
+      uniform: [0.0, 6.0]
+    blur_sigma: {fixed: 0.0}
+image:
+  pixels: 256
+  pixel_size: 0.4078125
+  fast_axis: x
+  bandlimit: true
+  preprocess: {plane_order: 1, line_level: median, clip_sigma: 5.0}
+  fft: {window: circular, alpha: 0.3, pad: 1, kmin: 0.05, kmax: 4.5}
+artifacts:
+  strength_ramp: {start: 0.3, steps: 10000}
+  drift: {max: 0.06}
+  white_noise:
+    std: [0.02, 0.6]
+    lowpass_px: [0.0, 1.5]
+  pink_noise:
+    prob: 0.8
+    std: [0.01, 0.5]
+    exponent: [1.0, 2.5]
+  line_jitter:
+    prob: 0.7
+    std_px: [0.0, 0.6]
+    ar: [0.0, 0.9]
+  line_gain:
+    prob: 0.5
+    std: [0.0, 0.15]
+    ar: [0.0, 0.9]
+  line_offsets:
+    prob: 0.9
+    std: [0.0, 0.5]
+    ar: [0.0, 0.95]
+  line_glitches:
+    prob: 0.4
+    count: [1, 40]
+    length_px: [5, 200]
+    amp: [1.0, 8.0]
+  tip_change:
+    prob: 0.15
+    gain: [0.6, 1.4]
+    extra_blur: [0.0, 0.8]
+  adsorbates:
+    prob: 0.6
+    count: [0, 8]
+    radius: [1.5, 6.0]
+    height: [-2.0, 6.0]
+    smear: [1.0, 4.0]
+  vacancies:
+    prob: 0.3
+    count: [0, 10]
+    radius: [1.0, 2.5]
+    depth: [0.5, 2.0]
+  inhomogeneity:
+    prob: 0.5
+    amp: [0.0, 0.3]
+  plane:
+    slope: [0.0, 3.0]
+    bow: [0.0, 1.0]
+  render_blur:
+    prob: 0.5
+    sigma_px: [0.0, 0.6]
+  quantize:
+    prob: 0.7
+    levels: 256
+    clip_frac: [0.0, 0.01]
+model: {preset: base, dropout: 0.1}
+train:
+  steps: 100000
+  batch_size: 256
+  lr: 0.001
+  min_lr: 1.0e-05
+  weight_decay: 0.05
+  warmup_steps: 2000
+  grad_clip: 1.0
+  amp: bf16
+  ema_decay: 0.999
+  loss: {beta: 0.5, mse_warmup_steps: 3000, aux_weight: 0.1}
+  val: {n: 8192, every: 1000, seed: 12345}
+  checkpoint_every: 2000
+  log_every: 100
+storage: {root: '${MYLATTICE_ML_ROOT}', max_gb: 20, max_files: 2000}
+experiment: {path: /home/adolfo/calculos/High-order moire modulations/Figures_paper/Figure_3_tase2/ml_inference/experiment/TaSe2_HOPG_dIdV_100mV.png,
+  colormap: luminance, scan_size: 104.4, origin: upper}
+output: runs/tase2_hopg_cdwref_o4

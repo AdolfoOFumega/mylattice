@@ -1,9 +1,10 @@
 #!/bin/bash
 # Pilot of a campaign: pytest, then a short version of the whole chain (step-1 training, test evaluation, step-1
 # inference, step-2 conditioning + training + evaluation + inference) on CONFIG with IMAGE [TRUTH], under a
-# separate name (<name>_pilot). On success (the expected outputs exist) the jobs in HELD (comma-separated ids,
-# submitted with --hold) are released; otherwise the jobs in HELD and CANCEL are cancelled.
-#   sbatch --export=ALL,HELD=1,2,CANCEL=3,4 slurm/law_pilot.sh CONFIG IMAGE [TRUTH]
+# separate name (<name>_pilot). On success (the expected outputs exist) the jobs in HELD (ids separated by ':',
+# submitted with --hold) are released; otherwise the jobs in HELD and CANCEL are cancelled. (':' because
+# sbatch --export splits its argument at commas.)
+#   sbatch --export=ALL,HELD=1:2,CANCEL=3:4 slurm/law_pilot.sh CONFIG IMAGE [TRUTH]
 #SBATCH --job-name=mlat-pilot
 #SBATCH --time=00:40:00
 #SBATCH --mem=24G
@@ -31,7 +32,7 @@ yaml.safe_dump(raw, open(sys.argv[2], "w"), sort_keys=False)
 EOF
 NAME=$(python -c "import yaml; print(yaml.safe_load(open('$PILOT'))['name'])")
 REPORT="$MYLATTICE_ML_ROOT/reports/$NAME"
-fail() { echo "!!! pilot failed: $*"; [ -n "${HELD:-}${CANCEL:-}" ] && scancel ${HELD//,/ } ${CANCEL//,/ }; exit 1; }
+fail() { echo "!!! pilot failed: $*"; [ -n "${HELD:-}${CANCEL:-}" ] && scancel ${HELD//[:,]/ } ${CANCEL//[:,]/ }; exit 1; }
 
 python -m pytest -q -p no:cacheprovider tests || fail "pytest"
 $ML train "$PILOT" --no-resume --time-limit 15
@@ -50,7 +51,7 @@ $ML infer "$COND" --image "$IMAGE" ${TRUTH:+--truth "$TRUTH"} --no-refine --out 
 [ -f "$REPORT/2step/step2/fit.json" ] && [ -f "$REPORT/2step/metrics_test.json" ] || fail "no step-2 results"
 grep -q '"beta"' "$REPORT/2step/step2/fit.json" || fail "beta missing from the step-2 fit"
 echo "pilot OK"
-[ -n "${HELD:-}" ] && scontrol release ${HELD//,/ } && echo "released ${HELD}"
+[ -n "${HELD:-}" ] && scontrol release ${HELD//[:,]/ } && echo "released ${HELD}"
 # the pilot outputs are not needed further
 rm -rf "$MYLATTICE_ML_ROOT/runs/$NAME" "$MYLATTICE_ML_ROOT/runs/${NAME}_2step"
 echo "project folder: $(du -sh "$MYLATTICE_ML_ROOT" | cut -f1), $(find "$MYLATTICE_ML_ROOT" -type f | wc -l) files"

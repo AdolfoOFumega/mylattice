@@ -1,0 +1,56 @@
+# Calculations of the paper
+
+Scripts that reproduce the calculations of *High-order moiré modulations in van der Waals heterostructures*.
+Every script explains at the top what it computes, how long it takes and what it writes. Results go to
+`output/<name>/`. Run them from this folder after installing mylattice (`pip install .` in the repository
+folder).
+
+| script | paper | what it shows | time | needs |
+|---|---|---|---|---|
+| `fig1_two_lattices.py` | Fig. 1 | two twisted triangular lattices: moiré and satellite peaks appear with the order | 3 s | – |
+| `nibr2_hopg.py` | Fig. 3 | NiBr₂ on HOPG: inferred parameters, twist, moiré and stripe periods, reconstruction, every peak labelled | 2 s | – |
+| `snte_nbse2.py` | Fig. 4 | SnTe on NbSe₂ with the 3×1 CDW: parameters, reconstructions with and without the CDW | 2 s | – |
+| `tase2_hopg.py` | Fig. 5 | TaSe₂ on HOPG: the √3 ring as the third-order harmonic g(HOPG) − g(TaSe₂) − q(CDW), reconstruction | 2 s | – |
+| `si_bragg_peaks.py` | SI S2, Fig. S2 | self harmonics of a single lattice = Bragg peaks of the higher Brillouin zones | 3 s | – |
+| `si_vacuum_decay.py` | SI S3, Fig. S3 | vacuum decay of the harmonics for several tip–sample distances | 5 s | – |
+| `si_stm_artifacts.py` | SI S4, Figs. S4–S5 | the STM artifacts of the training images | 10 s | PyTorch |
+| `ml/fig1_worked_example.py` | Fig. 2 | synthetic measurement of the Fig. 1 system with artifacts, analysed on a CPU | 1 min | PyTorch |
+| `ml/run_two_step.sh` | Figs. 2–5 | two-step neural-network inference of an image (training included) | hours | PyTorch, GPU |
+
+## Data
+
+`data/` contains the results of the paper used by the scripts:
+
+| file | content |
+|---|---|
+| `<system>_fit.json` | parameters inferred by the two-step networks: geometry, amplitudes, β, γ, z, registry, scan drift. They can also be used directly as system files (`mylattice simulate data/nibr2_hopg_fit.json`) |
+| `<system>_estimates.json` | the network estimates with their 68 % intervals, and the agreement of each reconstruction with its measurement |
+| `fig1_truth.json` | the parameters of Fig. 1, the ground truth of the ML tests |
+
+The measured images are not part of the repository. If you have them, pass them to the scripts of the
+experimental systems:
+
+```bash
+python nibr2_hopg.py --image scan.png --size 127.5
+```
+
+The script then also identifies every measured peak (`output/<system>/comparison/`).
+
+## Neural networks
+
+`ml/` holds the configurations of the networks of the paper:
+
+| file | system |
+|---|---|
+| `fig1_bilayer.yaml` | the Fig. 1 system, used for the tests of the ML section |
+| `nibr2_hopg.yaml` | NiBr₂ on HOPG |
+| `snte_nbse2.yaml` | SnTe on NbSe₂ |
+| `tase2_hopg.yaml` | TaSe₂ on HOPG |
+
+With a GPU, the full protocol for one image runs with:
+
+```bash
+bash ml/run_two_step.sh ml/nibr2_hopg.yaml scan.png
+```
+
+Details: [docs/ml_inference.md](../../docs/ml_inference.md).

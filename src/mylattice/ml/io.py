@@ -111,7 +111,49 @@ def detect_scale_bar(rgb, bottom_fraction=0.2, min_length=20, tol=0.03):
     return best
 
 
-def load_image(path, scan_size=None, scale_bar_length=None, colormap="luminance", origin="upper", crop=None):
+CREATEC_HEADER_BYTES = 16384
+
+
+def read_createc_dat(path):
+    """
+    Read a Createc .dat image file (format '[Paramet32]': text header of 16384 bytes, then float32 data).
+
+    Returns
+    -------
+    dict with
+        header : dict of the header parameters (key = text after ' / ' when present),
+        channels : (n_channels, Num.Y, Num.X) float array, rows in scan order (row 0 = first scan line);
+            with forward and backward scans, the forward channels come first,
+        size_A : (width, height) nominal scan size in Angstrom from the piezo calibration,
+        bias_mV, setpoint_pA : bias and current setpoint.
+    """
+    with open(path, "rb") as f:
+        raw = f.read()
+    if not raw.startswith(b"[Paramet32]"):
+        raise ValueError(f"{path}: not a Createc '[Paramet32]' .dat file")
+    header = {}
+    for line in raw[:CREATEC_HEADER_BYTES].split(b"\x00", 1)[0].decode("latin-1").splitlines():
+        if "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.split(" / ", 1)[-1].strip()
+        if key:
+            header[key] = value.strip()
+    nx, ny = int(header["Num.X"]), int(header["Num.Y"])
+    data = np.frombuffer(raw[CREATEC_HEADER_BYTES:], dtype="<f4")[1:]  # the first value is not part of the image
+    n_ch = len(data) // (nx * ny)
+    channels = data[:n_ch * nx * ny].reshape(n_ch, ny, nx).astype(float)
+    bits = int(header.get("DAC-Type", "20bit").rstrip("bit"))
+    volt_per_dac = 20.0 / 2 ** bits
+    dac_x = float(header["Xpiezoconst"]) * float(header.get("GainX", 1)) * volt_per_dac
+    dac_y = float(header["YPiezoconst"]) * float(header.get("GainY", 1)) * volt_per_dac
+    size = (nx * float(header["Delta X [Dac]"]) * dac_x, ny * float(header["Delta Y [Dac]"]) * dac_y)
+    return {"header": header, "channels": channels, "size_A": size,
+            "bias_mV": float(header.get("BiasVolt.[mV]", "nan")), "setpoint_pA": float(header.get("FBLogIset", "nan"))}
+
+
+def load_image(path, scan_size=None, scale_bar_length=None, colormap="luminance", origin="upper", crop=None,
+               channel=0):
     """
     Load an STM image as an STMImage (y upward).
 
@@ -119,9 +161,10 @@ def load_image(path, scan_size=None, scale_bar_length=None, colormap="luminance"
     ----------
     path : str
         PNG/JPG/TIF (rendered image), .npz (data + dx, y upward, e.g. from `synth`),
-        .npy (height map) or mylattice STM_density.txt.
+        .npy (height map), mylattice STM_density.txt or Createc .dat (raw data).
     scan_size : float, optional
-        Width of the full image in Angstrom (before cropping).
+        Width of the full image in Angstrom (before cropping); for .dat files it replaces the nominal size of
+        the piezo calibration (e.g. a size calibrated with a known lattice).
     scale_bar_length : float, optional
         Length in Angstrom of a burned-in scale bar (rendered images); sets the pixel size.
     colormap : str
@@ -130,6 +173,8 @@ def load_image(path, scan_size=None, scale_bar_length=None, colormap="luminance"
         Row 0 of the file is the top ('upper', image files) or the bottom of the scan.
     crop : dict, optional
         {'rows': [r0, r1], 'cols': [c0, c1]} in file pixel coordinates (before flipping).
+    channel : int
+        Channel of a Createc .dat file (see read_createc_dat).
     """
     ext = os.path.splitext(path)[1].lower()
     meta = {"path": os.path.abspath(path)}
@@ -159,6 +204,12 @@ def load_image(path, scan_size=None, scale_bar_length=None, colormap="luminance"
         if scan_size is None:
             raise ValueError(".npy images need scan_size")
         dx = scan_size / data.shape[1]
+    elif ext == ".dat":
+        dat = read_createc_dat(path)
+        data = dat["channels"][channel]
+        dx = scan_size / data.shape[1] if scan_size is not None else dat["size_A"][0] / data.shape[1]
+        meta.update(channel=int(channel), bias_mV=dat["bias_mV"], setpoint_pA=dat["setpoint_pA"],
+                    nominal_size_A=dat["size_A"][0])
     elif ext == ".txt":
         table = np.loadtxt(path)
         n = int(round(np.sqrt(len(table))))
@@ -211,7 +262,7 @@ def experiment_image(config, path=None):
     return load_image(os.path.expandvars(path), scan_size=spec.get("scan_size"),
                       scale_bar_length=bar.get("length_A") if bar else None,
                       colormap=spec.get("colormap", "luminance"), origin=spec.get("origin", "upper"),
-                      crop=spec.get("crop"))
+                      crop=spec.get("crop"), channel=spec.get("channel", 0))
 
 
 def extract_svg_images(svg_path, out_dir):

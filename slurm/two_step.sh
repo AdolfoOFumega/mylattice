@@ -8,7 +8,7 @@
 # Optional environment: STEP2_BASE (config the step-2 config derives from, e.g. a higher order) and OVERRIDE
 # (JSON of lattices known from other measurements, see `condition --override`) and SUFFIX (name of the step-2
 # run, default 2step: several hypotheses for the same image); pass with sbatch --export=ALL,...
-# Outputs: reports/<name>/step1/, configs/<name>_2step.yaml, runs/<name>_2step/, reports/<name>_2step/{step2,...}
+# Outputs: reports/<name>/step1/ (step1_<SUFFIX>/ for a non-default SUFFIX), configs/<name>_2step.yaml, runs/<name>_2step/, reports/<name>_2step/{step2,...}
 #SBATCH --job-name=mlat-2step
 #SBATCH --time=06:00:00
 #SBATCH --mem=32G
@@ -25,8 +25,9 @@ source /scratch/phys/t30428-staff/adolfo/codes/mylattice/slurm/env.sh
 cd "$MYLATTICE_CODE"
 NAME=$(python -c "import yaml; print(yaml.safe_load(open('$CONFIG'))['name'])")
 ML="python -m mylattice.ml"
-STEP1="$MYLATTICE_ML_ROOT/reports/$NAME/step1"
 SUFFIX=${SUFFIX:-2step}
+# several images with the same step-1 network: one step-1 folder per SUFFIX
+if [ "$SUFFIX" = 2step ]; then STEP1="$MYLATTICE_ML_ROOT/reports/$NAME/step1"; else STEP1="$MYLATTICE_ML_ROOT/reports/$NAME/step1_$SUFFIX"; fi
 REPORT="$MYLATTICE_ML_ROOT/reports/${NAME}_${SUFFIX}"
 mkdir -p "$MYLATTICE_ML_ROOT/configs" "$REPORT"
 COND="$MYLATTICE_ML_ROOT/configs/${NAME}_${SUFFIX}.yaml"

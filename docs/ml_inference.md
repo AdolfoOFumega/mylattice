@@ -1,0 +1,102 @@
+# Neural-network inference (two-step protocol)
+
+`mylattice fit` refines a model that you start close to the answer. The neural networks of the paper need no
+starting point. They are trained once per system, on synthetic STM images generated on the fly, and then
+estimate all parameters of a new image with calibrated uncertainties. This is the method of the paper
+(Section "Machine-learning inference of the model parameters", Fig. 2).
+
+Requirements:
+- **PyTorch:** `pip install ".[ml]"`.
+- **For training,** a GPU with at least 16 GB: a few hours per system, about half an hour per image for
+  step 2.
+- **For inference** with trained networks, a CPU is enough.
+
+## The protocol
+
+1. **Configuration** (YAML): the lattices with the prior ranges of their parameters, the image geometry (pixels,
+   pixel size), the STM artifacts and the training settings. Start from the configurations of the paper in
+   [examples/paper/ml/](../examples/paper/ml/), or write one from the materials database:
+
+   ```bash
+   mylattice-ml init-config --name my_system --lattice NiBr2 --lattice graphite --stripe 15-45 \
+       --pixels 256 --pixel-size 0.5 --out my_system_ml.yaml
+   mylattice-ml check-config my_system_ml.yaml        # priors and harmonic structure
+   mylattice-ml prior-check my_system_ml.yaml --image scan.png --out prior_check.png   # do synthetic images look like yours?
+   ```
+
+   - **Pixel size.** Choose it to match your images: 256 px over the field of view of your scans.
+   - **Lattice-constant priors.** Make them wide enough for the scanner calibration (±5–15 %).
+   - **Artifacts.** If your images have large defects, widen the adsorbate and vacancy ranges in `artifacts`.
+
+2. **Step 1: geometry.** Train the network over the wide priors, then apply it to the image:
+
+   ```bash
+   mylattice-ml train my_system_ml.yaml                                   # GPU; checkpoints in runs/<name>/
+   mylattice-ml infer my_system_ml.yaml --image scan.sxm --no-refine --out step1
+   ```
+
+3. **Step 2: amplitudes.** Train a second network for this image, with the geometry pinned to ±3σ of the
+   step-1 estimate. It refines the geometry by an order of magnitude and determines the amplitudes, β, γ and
+   z:
+
+   ```bash
+   mylattice-ml condition my_system_ml.yaml --fit step1/fit.json --widths network --name my_system_step2 \
+       --out step2_config.yaml
+   mylattice-ml train step2_config.yaml                                   # GPU, ~30 min
+   mylattice-ml infer step2_config.yaml --image scan.sxm --no-refine --out step2
+   ```
+
+   `examples/paper/ml/run_two_step.sh CONFIG IMAGE` runs steps 2 and 3 in one go.
+
+4. **Result.** `step2/` contains the following files:
+
+   | file | content |
+   |---|---|
+   | `fit.json` | the parameters; a system file for `mylattice simulate/compare` |
+   | `report.json` | network estimates with 68 % intervals, metrics, derived twist angles and moiré periods |
+   | `comparison.png` | measurement, reconstruction and residual, in real space and FFT |
+   | `reconstruct_main.py` | a script that rebuilds the reconstruction with the low-level interface |
+
+   Lattices known from other measurements (for example the substrate) can be pinned in step 2 with
+   `condition --override known.json`.
+
+## Testing a network on synthetic data
+
+```bash
+mylattice-ml evaluate my_system_ml.yaml --split test --n 4096        # errors, coverage, calibration on test images
+mylattice-ml synth my_system_ml.yaml --truth truth.json --noise 0.2 --out synthetic   # a measurement of known parameters
+mylattice-ml infer my_system_ml.yaml --image synthetic/measurement.npz --truth synthetic/truth.json --out test
+```
+
+[examples/paper/ml/fig1_worked_example.py](../examples/paper/ml/fig1_worked_example.py) shows the synthetic
+test of the paper on a CPU, using `mylattice fit` instead of the trained networks.
+
+## On a computing cluster
+
+The commands are the same inside batch jobs. `slurm/` contains the Slurm scripts used for the paper on the
+Triton cluster of Aalto University (`train.sh`, `two_step.sh`, `env.sh`). Adapt the paths in `env.sh` (code
+folder, conda environment, `MYLATTICE_ML_ROOT` for runs and data) and the partitions to your cluster.
+
+## Configuration reference (main keys)
+
+```yaml
+name: my_system
+system:
+  order: 3
+  reference: NiBr2                    # amplitude reference (A = 1) and angle reference
+  calibration: {lattice: HOPG, a: 2.461}   # optional: report calibrated lattice constants
+  lattices:
+    - {name: NiBr2, material: NiBr2, a: {log_uniform: [3.0, 4.2]}, angle: {uniform: [0, 60]}, amplitude: {fixed: 1.0}}
+    - {name: HOPG, material: graphite, a: {rel: 0.15}, angle: {relative_to: NiBr2, uniform: [-30, 30]},
+       amplitude: {log_uniform: [0.02, 3.0]}}
+    - {name: CDW, tie: {to: NiBr2, superstructure: 3x3}, amplitude: {log_uniform: [0.01, 1.0]}}   # tied superstructure
+  coefficients: {model: exponential, beta: {log_uniform: [0.05, 8]}, gamma: {log_uniform: [0.05, 20]}}
+  transfer: {kappa: 1.087, z: {uniform: [0, 5]}, blur_sigma: {fixed: 0.0}}
+image: {pixels: 256, pixel_size: 0.5, fast_axis: x, bandlimit: true, fft: {kmin: 0.1, kmax: 4.5}}
+artifacts: {...}                      # noise, scan-line artifacts, adsorbates, drift (see the paper configs)
+train: {steps: 100000, batch_size: 256, lr: 1.0e-3}
+experiment: {path: scan.png, colormap: luminance, scan_size: 127.5, origin: upper}   # or scale_bar: {length_A: 50}
+```
+
+Priors can be `fixed`, `uniform`, `log_uniform` or `rel` (relative width around the database value). The
+default artifact ranges are listed in Table S1 of the Supplementary Information.

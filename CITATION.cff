@@ -1,0 +1,21 @@
+# Citation metadata (https://citation-file-format.github.io). TODO before release: complete the authors and add
+# the reference of the published paper (journal, year, DOI).
+cff-version: 1.2.0
+message: "If you use mylattice, please cite the paper below."
+title: "mylattice: high-order moire modulations of van der Waals heterostructures"
+version: 0.3.0
+license: MIT
+repository-code: "https://github.com/AdolfoOFumega/mylattice"
+authors:
+  - family-names: Fumega
+    given-names: Adolfo O.
+    affiliation: "Department of Applied Physics, Aalto University"
+preferred-citation:
+  type: article
+  title: "High-order moire modulations in van der Waals heterostructures"
+  authors:
+    - family-names: Fumega
+      given-names: Adolfo O.
+    - family-names: Liljeroth
+      given-names: Peter
+  status: preprint

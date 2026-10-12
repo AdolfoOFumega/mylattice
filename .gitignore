@@ -8,3 +8,9 @@ examples/output_*/
 /runs/
 /data/
 *.out
+examples/**/output/
+tutorials/tutorial_output/
+*_simulation/
+*_comparison/
+*_peaks/
+*_fit/

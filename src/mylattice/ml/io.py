@@ -11,7 +11,7 @@ def experiment_image(config, path=None):
     path = path or spec.get("path")
     if not path:
         raise ValueError("No experimental image: set experiment.path or pass a path")
-    if os.path.splitext(path)[1].lower() in (".npz", ".txt"):
+    if os.path.splitext(path)[1].lower() == ".npz":          # data + dx: complete
         return load_image(os.path.expandvars(path))
     bar = spec.get("scale_bar", {})
     return load_image(os.path.expandvars(path), scan_size=spec.get("scan_size"),

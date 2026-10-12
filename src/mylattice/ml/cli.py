@@ -1,4 +1,5 @@
-"""Command line of mylattice.ml:  python -m mylattice.ml <command> CONFIG [options]."""
+"""Neural-network inference of mylattice (docs/ml_inference.md):  mylattice-ml <command> CONFIG [options]
+(equivalently python -m mylattice.ml). Needs PyTorch: pip install "mylattice[ml]"."""
 import argparse
 import json
 import math
@@ -8,7 +9,11 @@ import tempfile
 import time
 
 import numpy as np
-import torch
+
+try:
+    import torch
+except ImportError:                                   # pragma: no cover - depends on the environment
+    sys.exit("mylattice-ml needs PyTorch: pip install \"mylattice[ml]\" (see https://pytorch.org for GPU builds)")
 
 
 def _config(path):
@@ -470,7 +475,7 @@ def cmd_infer(args):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="python -m mylattice.ml", description=__doc__)
+    parser = argparse.ArgumentParser(prog="mylattice-ml", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("init-config", help="write a config from database materials (+ stripes, superstructures)")

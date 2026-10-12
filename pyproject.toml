@@ -4,26 +4,42 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mylattice"
-version = "0.2.0"
-description = "Tools for 2D lattices, multilattice density, and FFT analysis"
+version = "0.3.0"
+description = "High-order moire modulations of van der Waals heterostructures: simulation and analysis of STM images"
 authors = [
   { name = "Adolfo O Fumega", email = "adolfoterofumega@gmail.com" }
 ]
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.8"
+keywords = ["moire", "STM", "van der Waals heterostructures", "Fourier analysis", "charge density waves"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Scientific/Engineering :: Physics",
+]
 dependencies = [
   "numpy",
   "matplotlib",
   "scipy",
+  "pyyaml",
+  "pillow",
 ]
 
 [project.urls]
 Homepage = "https://github.com/AdolfoOFumega/mylattice"
 
 [project.optional-dependencies]
-ml = ["torch>=2.1", "pyyaml", "pillow"]
+# automatic fit (mylattice fit) and neural-network inference (mylattice-ml): PyTorch
+ml = ["torch>=2.1"]
 dev = ["pytest"]
+
+[project.scripts]
+mylattice = "mylattice.cli:main"
+mylattice-ml = "mylattice.ml.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

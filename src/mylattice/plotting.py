@@ -64,8 +64,7 @@ def show_fft(ax, log_power, kx, ky, kmax, contrast=(55, 99.95), dynamic_range=12
     ax.set_yticks([])
     for spine in ax.spines.values():
         spine.set_linewidth(1.6)
-    ax.text(0.98, 0.02, f"|k| ≤ {kmax:.2f} Å$^{{-1}}$", transform=ax.transAxes, ha="right", va="bottom", fontsize=7,
-            color="0.3")
+    ax.set_xlabel(f"|k$_x$|, |k$_y$| ≤ {kmax:.2f} Å$^{{-1}}$", fontsize=7, color="0.3", labelpad=2)
 
 
 def harmonic_color(row, layer_names):
@@ -94,8 +93,9 @@ def mark_harmonics(ax, table, layer_names, kmax, min_amplitude=0.01, max_order=N
     if legend and seen:
         for label, (order, color) in sorted(seen.items(), key=lambda kv: (kv[1][0], kv[0])):
             ax.scatter([], [], s=40, facecolors="none", edgecolors=color, linewidths=lw, label=label)
-        ax.legend(loc="upper left", fontsize=7, frameon=True, framealpha=0.85, handletextpad=0.2, borderpad=0.3,
-                  labelspacing=0.25)
+        # outside the panel (right), so that it never hides peaks
+        ax.legend(loc="upper left", bbox_to_anchor=(1.01, 1.0), fontsize=7, frameon=False, handletextpad=0.2,
+                  borderpad=0.2, labelspacing=0.3, borderaxespad=0.0)
     return seen
 
 
@@ -105,7 +105,7 @@ def plot_simulation(sim, kmax=None, min_amplitude=0.01, max_order=None, title=No
     from .analysis import default_kmax
     names = [l.name for l in sim.system.layers]
     kmax = kmax or default_kmax(sim)
-    fig, axs = plt.subplots(1, 2, figsize=(8.4, 4.4))
+    fig, axs = plt.subplots(1, 2, figsize=(9.2, 4.4))
     show_image(axs[0], sim.image, sim.extent)
     axs[0].set_title("simulated image", fontsize=10, loc="left")
     logp, kx, ky = sim.fft()
@@ -116,7 +116,7 @@ def plot_simulation(sim, kmax=None, min_amplitude=0.01, max_order=None, title=No
         fig.suptitle(title or sim.system.name, fontsize=11)
     fig.tight_layout()
     if path:
-        fig.savefig(path, dpi=150)
+        fig.savefig(path, dpi=150, bbox_inches="tight")
     return fig
 
 
@@ -136,7 +136,7 @@ def plot_comparison(image, sim, assignments=None, kmax=None, min_amplitude=0.01,
     from .analysis import default_kmax
     kmax = kmax or default_kmax(sim, image.dx)
     harmonics = sim.harmonics(min_amplitude=min_amplitude)
-    fig, axs = plt.subplots(2, 2, figsize=(8.6, 8.8))
+    fig, axs = plt.subplots(2, 2, figsize=(9.4, 8.8))
     show_image(axs[0, 0], data, extent)
     axs[0, 0].set_title("measurement", fontsize=10, loc="left")
     logp, kx, ky = fourier_power(data, image.dx)
@@ -164,5 +164,5 @@ def plot_comparison(image, sim, assignments=None, kmax=None, min_amplitude=0.01,
     if path:
         import os
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
-        fig.savefig(path, dpi=150)
+        fig.savefig(path, dpi=150, bbox_inches="tight")
     return fig

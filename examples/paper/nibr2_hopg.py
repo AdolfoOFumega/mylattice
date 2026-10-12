@@ -56,6 +56,8 @@ print(table.to_text(12))
 if args.image:
     channel = int(args.channel) if str(args.channel).isdigit() else args.channel
     measured = analysis.load(args.image, size=args.size, channel=channel)
-    result = analysis.compare(measured, system, out=os.path.join(args.out, "comparison"), kmax=3.3)
+    # the registry and scan drift of the fit belong to the paper image: compare with the undistorted model
+    result = analysis.compare(measured, system.copy(shifts=None, drift=None), out=os.path.join(args.out, "comparison"),
+                              kmax=3.3)
     print(analysis.assignments_to_text(result["assignments"], 30))
 print(f"\nresults in {args.out}")

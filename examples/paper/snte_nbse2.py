@@ -8,7 +8,7 @@ Fig. 4(d-g) with and without the CDW on the field of view of the measurement (25
 peaks: the stripe-like contrast and most peaks are moire harmonics of SnTe and NbSe2, the weak CDW adds the peaks
 at +-q_CDW.
 
-Run:      python snte_nbse2.py                                 (about 10 s, no GPU, no PyTorch)
+Run:      python snte_nbse2.py                                 (a few seconds, no GPU, no PyTorch)
           python snte_nbse2.py --image scan.png --size 250     (with the measured image, if you have it)
 Output:   output/snte/with_cdw.png, without_cdw.png, harmonics.csv, system.yaml (and comparison/ with --image)
 """
@@ -47,7 +47,8 @@ for label, model in (("with_cdw", system), ("without_cdw", system.copy())):
     if label == "without_cdw":
         model.layer("CDW1Q").amplitude = 0.0
     sim = model.simulate(size=size, pixels=pixels)
-    sim.plot(kmax=3.2, min_amplitude=0.02, max_order=3, title=f"SnTe/NbSe2, {label.replace('_', ' ')}",
+    title = "SnTe/NbSe2 with the CDW" if label == "with_cdw" else "SnTe/NbSe2 without the CDW"
+    sim.plot(kmax=3.2, min_amplitude=0.02, max_order=3, title=title + " (circles: harmonics up to third order)",
              path=os.path.join(args.out, f"{label}.png"))
 table = system.harmonics(min_amplitude=1e-3, max_q=3.2)
 table.to_csv(os.path.join(args.out, "harmonics.csv"))
@@ -58,6 +59,8 @@ print(table.filter(layers="CDW1Q").to_text(10))
 if args.image:
     channel = int(args.channel) if str(args.channel).isdigit() else args.channel
     measured = analysis.load(args.image, size=args.size, channel=channel)
-    result = analysis.compare(measured, system, out=os.path.join(args.out, "comparison"), kmax=3.2, max_order=3)
+    # the registry and scan drift of the fit belong to the paper image: compare with the undistorted model
+    result = analysis.compare(measured, system.copy(shifts=None, drift=None), out=os.path.join(args.out, "comparison"),
+                              kmax=3.2, max_order=3)
     print(analysis.assignments_to_text(result["assignments"], 30))
 print(f"\nresults in {args.out}")

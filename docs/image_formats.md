@@ -7,7 +7,7 @@ orientation: the first row of the file is the top of the displayed image, unless
 |---|---|---|---|
 | Nanonis | `.sxm` | from the file (`--size` overrides it) | index or name: `--channel Z`, `--channel "Z backward"`, `--channel 0` |
 | Createc | `.dat` | from the file (piezo calibration; `--size` overrides it) | index: 0 topography forward, then the other channels (see below) |
-| text matrix (Gwyddion, WSxM "export as text") | `.txt`, `.asc`, `.csv` | from a Gwyddion `# Width: 35.0 nm` header line, else `--size` | – |
+| text matrix (Gwyddion, WSxM "export as text") | `.txt`, `.asc`, `.csv` | from a Gwyddion `# Width: 35.0 nm` header line (units m, mm, µm, nm, Å, pm), else `--size` | – |
 | NumPy array | `.npy` | `--size` | – |
 | NumPy archive with `data` and `dx` (Å per pixel; row 0 at the bottom) | `.npz` | from the file | – |
 | screenshot / figure | `.png`, `.jpg`, `.tif`, `.bmp` | `--size`, or `--scale-bar` (length of a burned-in scale bar, Å) | – |

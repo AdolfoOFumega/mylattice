@@ -22,7 +22,7 @@ MATERIALS = {
     "MoTe2": dict(lattice_type="triangular", a=3.519, note="2H phase"),
     "WS2": dict(lattice_type="triangular", a=3.153),
     "WSe2": dict(lattice_type="triangular", a=3.282),
-    "NbSe2": dict(lattice_type="triangular", a=3.44, cdw="3x3", note="2H; 3x3 CDW below 33 K"),
+    "NbSe2": dict(lattice_type="triangular", a=3.44, cdw="3x3", note="2H; CDW below 33 K"),
     "NbS2": dict(lattice_type="triangular", a=3.31),
     "TaS2-2H": dict(lattice_type="triangular", a=3.31, cdw="3x3"),
     "TaSe2-2H": dict(lattice_type="triangular", a=3.44, cdw="3x3"),
@@ -46,7 +46,8 @@ MATERIALS = {
     "Bi2Te3": dict(lattice_type="triangular", a=4.38),
     "Sb2Te3": dict(lattice_type="triangular", a=4.26),
     # rectangular and square lattices
-    "SnTe": dict(lattice_type="rectangular", a=4.33, b=4.54, note="distorted few-layer SnTe; wide priors"),
+    "SnTe": dict(lattice_type="rectangular", a=4.33, b=4.54,
+                 note="few-layer SnTe (distorted); lattice constants depend on thickness and strain"),
     "black_phosphorus": dict(lattice_type="rectangular", a=3.31, b=4.38),
     "FeSe": dict(lattice_type="square", a=3.77),
 }

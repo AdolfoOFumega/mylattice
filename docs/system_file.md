@@ -2,9 +2,14 @@
 
 A system file (YAML or JSON) describes a heterostructure: its primary lattices and the model parameters. It is
 read by `mylattice simulate`, `harmonics`, `search`, `compare` and `fit`, and in Python by
-`Heterostructure.from_file`. `mylattice init my_system.yaml --layer <material> ...` writes a commented
-template. The results of the fits (`fitted_system.yaml`, or `fit.json` of the neural networks) can be used as
-system files as well.
+`Heterostructure.from_file`. `mylattice init my_system.yaml --layer HOPG=graphite --layer NiBr2` writes a
+commented template, with one layer per `--layer`:
+- `NAME=MATERIAL` names a layer;
+- `MATERIAL` alone uses the material name;
+- `:KIND` adds a commensurate CDW, e.g. `TaSe2-1T:sqrt13`.
+
+The results of the fits (`fitted_system.yaml`, or `fit.json` of the neural networks) can be used as system
+files as well.
 
 ## Example
 
@@ -41,10 +46,20 @@ image:                           # optional: field of view of `mylattice simulat
   size: 127.5                    # Angstrom (default 100)
   pixels: 256                    # (default 256)
 
-# optional, written by the fits: registry and scan drift (only change the real-space image)
+# optional, written by the fits: registry and scan drift of the fitted image
 shifts: [[0.01, 0.19], [0.81, 0.74], [0.22, 0.0]]   # translation of every layer, fractional coordinates
 drift: [0.0197, 0.0097]                              # r_sample = M r_image, M = [[1+e1, e2], [e2, 1-e1]]
 ```
+
+**Shifts and drift.**
+- `shifts` (the registry) only change the real-space image.
+- `drift` distorts the image like the scan distortion of the fitted measurement, and moves the Fourier peaks
+  with it. The harmonics listed by `simulate`/`harmonics` are then at their apparent positions. The summary still
+  gives the undistorted lattice constants and angles.
+- Remove both lines to get the undistorted model, for example to compare it with another image.
+
+**Strict keys.** Unknown keys (typos such as `angel:` or `modle:`) are reported as errors. Numbers need a
+decimal point (3.36, not 3,36).
 
 ## Layers
 

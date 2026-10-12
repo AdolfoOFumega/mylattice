@@ -21,6 +21,7 @@ import os
 import matplotlib
 matplotlib.use("Agg")
 import numpy as np
+from matplotlib.patches import Circle
 
 from mylattice import Heterostructure, analysis
 
@@ -52,7 +53,11 @@ for r in ring[:6]:
 
 image = estimates["image"]
 sim = system.simulate(size=image["pixels"] * image["pixel_size_A"], pixels=image["pixels"])
-sim.plot(kmax=1.35, min_amplitude=0.003, path=os.path.join(args.out, "reconstruction.png"))
+fig = sim.plot(kmax=1.35, min_amplitude=0.003)
+ax = fig.axes[1]                                  # mark the sqrt3 ring in the FFT panel
+ax.add_patch(Circle((0, 0), q_cdw / np.sqrt(3), fill=False, ls="--", lw=0.8, color="0.4"))
+ax.text(0.0, -q_cdw / np.sqrt(3) - 0.05, "√3 ring", ha="center", va="top", fontsize=8, color="0.3")
+fig.savefig(os.path.join(args.out, "reconstruction.png"), dpi=150, bbox_inches="tight")
 table.to_csv(os.path.join(args.out, "harmonics.csv"))
 system.save(os.path.join(args.out, "system.yaml"))
 print("\nNote (paper): the model puts the sqrt3 ring at the measured positions but with a much lower intensity than "
@@ -61,7 +66,8 @@ print("\nNote (paper): the model puts the sqrt3 ring at the measured positions b
 if args.image:
     channel = int(args.channel) if str(args.channel).isdigit() else args.channel
     measured = analysis.load(args.image, size=args.size, channel=channel)
-    result = analysis.compare(measured, system, out=os.path.join(args.out, "comparison"), kmax=1.35,
-                              min_amplitude=0.003)
+    # the registry and scan drift of the fit belong to the paper image: compare with the undistorted model
+    result = analysis.compare(measured, system.copy(shifts=None, drift=None), out=os.path.join(args.out, "comparison"),
+                              kmax=1.35, min_amplitude=0.003)
     print(analysis.assignments_to_text(result["assignments"], 30))
 print(f"\nresults in {args.out}")

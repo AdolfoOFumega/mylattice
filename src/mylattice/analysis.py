@@ -47,8 +47,14 @@ def load(path, size=None, channel=0, scale_bar=None, colormap="luminance", origi
     crop : dict, optional
         {'rows': [r0, r1], 'cols': [c0, c1]} in file pixels.
     """
-    return load_image(path, scan_size=size, scale_bar_length=scale_bar, colormap=colormap, origin=origin,
-                      crop=crop, channel=channel)
+    import warnings
+    image = load_image(path, scan_size=size, scale_bar_length=scale_bar, colormap=colormap, origin=origin,
+                       crop=crop, channel=channel)
+    width = image.data.shape[1] * image.dx
+    if image.dx < 0.02 or width < 5.0 or width > 1e5:
+        warnings.warn(f"{os.path.basename(path)}: {image.dx:.4g} A per pixel ({width:.4g} A wide) is unusual for an "
+                      f"STM image; sizes are in Angstrom (1 nm = 10 A)", stacklevel=2)
+    return image
 
 
 def _data(image):
@@ -96,7 +102,8 @@ def fourier_power(data, dx, window=True, pad=2):
 
 
 class PeakTable:
-    """Measured Fourier peaks (half plane, one entry per +-k pair), strongest first: kx, ky, q, period, angle, snr."""
+    """Measured Fourier peaks, strongest first, one entry per +-k pair (the member with its angle in [0, 180) deg):
+    kx, ky, q, period, angle, snr."""
 
     def __init__(self, rows, resolution):
         self.rows = list(rows)
@@ -192,7 +199,7 @@ def find_peaks(image, snr=12.0, kmin=None, kmax=None, max_peaks=60, leveled=True
         sel &= np.abs(KX) > 2 * resolution
     if kmax is not None:
         sel &= K <= kmax
-    half = (KX > 1e-12) | ((np.abs(KX) <= 1e-12) & (KY > 0))
+    half = (KY > 1e-12) | ((np.abs(KY) <= 1e-12) & (KX > 0))      # one of +-k: angle in [0, 180) deg
     idx = np.argwhere(sel & half)
     order = np.argsort(-ratio[sel & half])[:max_peaks]
     rows = []

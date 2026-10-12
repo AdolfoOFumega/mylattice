@@ -2,8 +2,8 @@
 # # mylattice tutorial in Python
 #
 # The same steps as tutorials/README.md, with the Python interface. Run it cell by cell (the `# %%` lines are
-# cells in VS Code, Spyder and Jupyter), or all at once with `python tutorial.py`. Figures are saved in
-# tutorial_output/.
+# cells in VS Code and Spyder; in Jupyter, copy the cells into a notebook), or all at once with
+# `python tutorial.py`. Figures are saved in tutorial_output/.
 
 # %%
 import os
@@ -37,7 +37,7 @@ print(peaks.to_text(lattice_columns=True))     # with the lattice constant and a
 # %%
 system = Heterostructure(
     [Layer.from_material("graphite", name="HOPG", angle=0.0, amplitude=0.5),   # orientation unknown (step 3)
-     Layer.from_material("NiBr2", a=3.36, angle=6.7, amplitude=1.0),            # peaks 3, 5, 6
+     Layer.from_material("NiBr2", a=3.36, angle=6.7, amplitude=1.0),            # peaks 3, 5, 6 (measured a)
      Layer.stripe(26.1, angle=66.2, amplitude=0.1)],                           # peak 7
     order=3, beta=1.0, gamma=1.0, z=2.0, name="NiBr2 on HOPG")
 print(system.summary())

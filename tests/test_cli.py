@@ -75,3 +75,24 @@ def test_paper_examples_run(script, tmp_path):
                          capture_output=True, text=True, env=env, timeout=300)
     assert run.returncode == 0, run.stderr[-2000:]
     assert any(name.endswith(".png") for name in os.listdir(tmp_path))
+
+
+def test_init_names_layers(in_tmp):
+    main(["init", "s.yaml", "--layer", "HOPG=graphite", "--layer", "NiBr2"])
+    system = Heterostructure.from_file("s.yaml")
+    assert [l.name for l in system.layers] == ["HOPG", "NiBr2"]
+    assert system.layer("HOPG").lattice_type == "honeycomb"
+    with pytest.raises(SystemExit, match="Unknown material"):
+        main(["init", "t.yaml", "--layer", "grafite"])
+
+
+def test_friendly_errors(in_tmp):
+    with open("s.yaml", "w") as f:
+        f.write("layers:\n  - {name: A, a: 3.0}\n")
+    with pytest.raises(SystemExit, match="not a system file"):
+        main(["compare", "scan.png", "s.yaml"])                     # swapped arguments
+    np.save("img.npy", np.zeros((16, 16)))
+    with pytest.raises(SystemExit, match="--size"):
+        main(["peaks", "img.npy"])
+    with pytest.raises(SystemExit, match="has no layer"):
+        main(["search", "s.yaml", "img.npy", "--size", "30", "--layer", "HOPG"])

@@ -222,19 +222,28 @@ def read_text_matrix(path):
     width. Rows are in the order of the file (top row first, as in an image).
     """
     width = None
-    units = {"m": 1e10, "um": 1e4, "µm": 1e4, "nm": 10.0, "pm": 0.01, "a": 1.0, "å": 1.0}
-    with open(path, encoding="latin-1") as f:
-        for line in f:
-            if not line.startswith("#"):
-                break
-            text = line.lstrip("#").strip()
-            if text.lower().startswith("width:"):
-                parts = text.split(":", 1)[1].split()
-                if parts:
-                    try:
-                        width = float(parts[0]) * units.get(parts[1].lower() if len(parts) > 1 else "nm", 10.0)
-                    except ValueError:
-                        width = None
+    # Angstrom per unit (micro: ASCII u, micro sign U+00B5 or Greek mu U+03BC; Angstrom: A, Å or U+212B)
+    units = {"m": 1e10, "mm": 1e7, "um": 1e4, "\u00b5m": 1e4, "\u03bcm": 1e4, "nm": 10.0, "pm": 0.01,
+             "a": 1.0, "\u00e5": 1.0, "\u212b": 1.0}
+    try:
+        with open(path, encoding="utf-8") as f:
+            head = [line for line in f if line.startswith("#")]
+    except UnicodeDecodeError:
+        with open(path, encoding="latin-1") as f:
+            head = [line for line in f if line.startswith("#")]
+    for line in head:
+        text = line.lstrip("#").strip()
+        if text.lower().startswith("width:"):
+            parts = text.split(":", 1)[1].split()
+            if parts:
+                unit = parts[1].lower() if len(parts) > 1 else "nm"
+                if unit not in units:
+                    raise ValueError(f"{os.path.basename(path)}: unknown unit {parts[1]!r} in the line {line.strip()!r}; "
+                                     f"give the width with --size (Python: size=) in Angstrom")
+                try:
+                    width = float(parts[0]) * units[unit]
+                except ValueError:
+                    width = None
     delimiter = "," if path.lower().endswith(".csv") else None
     data = np.loadtxt(path, comments="#", delimiter=delimiter, ndmin=2)
     return data, width
@@ -277,13 +286,15 @@ def load_image(path, scan_size=None, scale_bar_length=None, colormap="luminance"
         if scale_bar_length is not None:
             bar = detect_scale_bar(rgb)
             if bar is None:
-                raise ValueError(f"No scale bar found in {path}; give scan_size instead")
+                raise ValueError(f"no scale bar found in {os.path.basename(path)}; give the width of the image with "
+                                 f"--size (Python: size=) in Angstrom")
             meta["scale_bar"] = bar
             dx = scale_bar_length / bar["length_px"]
         elif scan_size is not None:
             dx = scan_size / data.shape[1]
         else:
-            raise ValueError("Rendered images need scan_size or scale_bar_length")
+            raise ValueError(f"{os.path.basename(path)} is a rendered image: give its width with --size (Python: "
+                             f"size=) in Angstrom, or the length of its scale bar with --scale-bar (Python: scale_bar=)")
     elif ext == ".npz":
         with np.load(path) as f:
             data = f["data"]
@@ -292,7 +303,8 @@ def load_image(path, scan_size=None, scale_bar_length=None, colormap="luminance"
     elif ext == ".npy":
         data = np.load(path)
         if scan_size is None:
-            raise ValueError(".npy images need scan_size")
+            raise ValueError(f"{os.path.basename(path)}: give the width of the image with --size (Python: size=) in "
+                             f"Angstrom")
         dx = scan_size / data.shape[1]
     elif ext == ".dat":
         dat = read_createc_dat(path)
@@ -328,10 +340,12 @@ def load_image(path, scan_size=None, scale_bar_length=None, colormap="luminance"
         else:
             data = table
             if scan_size is None and width is None:
-                raise ValueError(f"{path}: give the scan size (no '# Width:' header in the file)")
+                raise ValueError("no '# Width:' line in the file: give the width of the image with --size (Python: "
+                                 "size=) in Angstrom")
             dx = (scan_size if scan_size is not None else width) / data.shape[1]
     else:
-        raise ValueError(f"Unsupported image format {ext!r}")
+        raise ValueError(f"unsupported image format {ext!r} (supported: .sxm, .dat, .npy, .npz, .txt, .asc, .csv, "
+                         f".png, .jpg, .tif, .bmp; see docs/image_formats.md)")
 
     if crop:
         r0, r1 = crop.get("rows", [0, data.shape[0]])

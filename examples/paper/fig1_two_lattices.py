@@ -6,7 +6,7 @@ nonlinearity beta = 0.32 and coupling gamma = 1 (paper, Eq. 7), no vacuum decay.
 first, second and third order: the real-space image barely changes, but its Fourier transform shows the moire
 (second order) and satellite (third order) peaks appearing.
 
-Run:      python fig1_two_lattices.py            (about 10 s, no GPU, no PyTorch)
+Run:      python fig1_two_lattices.py            (a few seconds, no GPU, no PyTorch)
 Output:   output/fig1/fig1.png                   real space (top) and FFT (bottom) for orders 1, 2, 3
           output/fig1/harmonics_order3.csv       every Fourier peak of the third-order model
           output/fig1/system.yaml                the parameters as a system file (try: mylattice simulate system.yaml)

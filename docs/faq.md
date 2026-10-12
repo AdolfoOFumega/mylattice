@@ -4,6 +4,16 @@
 Install the package in the Python environment you are using (`pip install .` in the mylattice folder), or run
 `python -m mylattice ...`. With conda, activate the environment first.
 
+**An error message is not clear.**
+Run the command with `--debug` before the command name (`mylattice --debug compare ...`) to see the full
+Python traceback. Please report it with the file if possible.
+
+**How reliable are the uncertainties of `fit`?**
+They are Laplace estimates (`report.json`, `laplace_std`) and are lower bounds, because they ignore model
+errors and correlated noise. On the sample image of the tutorial the real errors are several times larger.
+Calibrated uncertainties come from the neural networks ([ml_inference.md](ml_inference.md)), or from fits of
+several images or crops of the same sample.
+
 **My image is loaded upside down or mirrored.**
 Use `--origin lower` if the first row of your file is the bottom of the scan. Peak positions and periods do
 not depend on it. Angles and chirality do: with a mirrored image, every angle changes sign.

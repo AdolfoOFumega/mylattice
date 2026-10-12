@@ -82,12 +82,18 @@ def cmd_init(args):
         sys.exit("give at least one --layer (a material of `mylattice materials`, e.g. --layer graphite)")
     text = TEMPLATE_HEAD.format(path=args.path, name=args.name or os.path.splitext(os.path.basename(args.path))[0])
     for k, spec in enumerate(args.layer):
-        name, _, sup = spec.partition(":")
-        entry = get_material(name)
-        source = f"material: {entry['name']}   # {entry['lattice_type']}, a = {entry['a']} A (database); add a: <value> to override"
-        text += TEMPLATE_LAYER.format(name=entry["name"], source=source, angle=0.0, amplitude=1.0 if k == 0 else 0.5)
+        spec, _, sup = spec.partition(":")                  # e.g. "HOPG=graphite", "NbSe2", "TaSe2-1T:sqrt13"
+        label, _, material = spec.rpartition("=")
+        try:
+            entry = get_material(material)
+        except KeyError as err:
+            sys.exit(f"error: {err.args[0]}")
+        label = label or entry["name"]
+        source = (f"material: {entry['name']}   # {entry['lattice_type']}, a = {entry['a']} A (database); "
+                  f"add a: <value> to override")
+        text += TEMPLATE_LAYER.format(name=label, source=source, angle=0.0, amplitude=1.0 if k == 0 else 0.5)
         if sup:
-            text += (f"  - name: CDW_{entry['name']}\n    superstructure_of: {entry['name']}\n    kind: {sup}\n"
+            text += (f"  - name: CDW_{label}\n    superstructure_of: {label}\n    kind: {sup}\n"
                      f"    amplitude: 1.0\n")
     text += TEMPLATE_TAIL.format(size=args.size)
     with open(args.path, "w") as f:
@@ -97,12 +103,15 @@ def cmd_init(args):
 
 def _load_system(path):
     from .heterostructure import Heterostructure
+    if not path.lower().endswith((".yaml", ".yml", ".json")):
+        sys.exit(f"error: {path} is not a system file (.yaml or .json). The system file comes first, the image "
+                 f"second: mylattice compare my_system.yaml scan.sxm")
+    if not os.path.exists(path):
+        sys.exit(f"error: no such file: {path}")
     try:
         return Heterostructure.from_file(path)
-    except FileNotFoundError:
-        sys.exit(f"no such file: {path}")
-    except (ValueError, KeyError) as err:
-        sys.exit(f"{path}: {err}")
+    except Exception as err:                                  # YAML syntax, unknown keys, numbers, ...
+        sys.exit(f"error in {path}: {err}")
 
 
 def cmd_simulate(args):
@@ -139,20 +148,32 @@ def cmd_harmonics(args):
 
 
 def _image_options(p):
-    p.add_argument("image", help="measured image: Createc .dat, Nanonis .sxm, .npy, text matrix or PNG/JPG")
+    p.add_argument("image", help="measured image: Nanonis .sxm, Createc .dat, .npy/.npz, text matrix (.txt, .asc, "
+                                 ".csv) or PNG/JPG")
     p.add_argument("--size", type=float, help="width of the image in Angstrom (needed for .npy, text matrices "
                                               "and rendered images without --scale-bar; overrides raw files)")
     p.add_argument("--channel", default="0", help="channel of a raw file: index, or a Nanonis name such as 'Z' "
-                                                  "or 'Z backward' (default 0)")
+                                                  "or 'Z backward'")
     p.add_argument("--scale-bar", type=float, help="length in Angstrom of a scale bar burned into a rendered image")
-    p.add_argument("--colormap", default="luminance", help="colormap of a rendered image (default: any map "
-                                                           "monotonic in brightness)")
+    p.add_argument("--colormap", default="luminance", help="colormap of a rendered image ('luminance': any map "
+                                                           "monotonic in brightness; or a matplotlib name)")
     p.add_argument("--origin", default="upper", choices=["upper", "lower"],
-                   help="first row of an image file/array at the top (default) or bottom of the scan")
+                   help="first row of an image file/array at the top or at the bottom of the scan")
 
 
 def _channel(value):
     return int(value) if str(value).lstrip("-").isdigit() else value
+
+
+def _load_image(args):
+    from . import analysis
+    if not os.path.exists(args.image):
+        sys.exit(f"error: no such file: {args.image}")
+    try:
+        return analysis.load(args.image, size=args.size, channel=_channel(args.channel), scale_bar=args.scale_bar,
+                             colormap=args.colormap, origin=args.origin)
+    except (ValueError, KeyError, IndexError) as err:
+        sys.exit(f"error reading {args.image}: {err}")
 
 
 def cmd_peaks(args):
@@ -160,11 +181,7 @@ def cmd_peaks(args):
     matplotlib.use("Agg")
     from . import analysis
     from .plotting import show_fft, show_image
-    try:
-        image = analysis.load(args.image, size=args.size, channel=_channel(args.channel), scale_bar=args.scale_bar,
-                              colormap=args.colormap, origin=args.origin)
-    except (ValueError, FileNotFoundError) as err:
-        sys.exit(f"{args.image}: {err}")
+    image = _load_image(args)
     print(f"image: {image}")
     peaks = analysis.find_peaks(image, snr=args.snr, kmax=args.kmax)
     print(peaks.to_text(args.n, lattice_columns=True))
@@ -179,8 +196,9 @@ def cmd_peaks(args):
     data = analysis.level(image.data)
     ny, nx = data.shape
     kmax = args.kmax or (1.25 * max(p["q"] for p in peaks) if len(peaks) else np.pi / image.dx)
-    fig, axs = plt.subplots(1, 2, figsize=(9, 4.6))
+    fig, axs = plt.subplots(1, 2, figsize=(9, 4.9))
     show_image(axs[0], data, (0, nx * image.dx, 0, ny * image.dx))
+    axs[0].set_title("measured image (levelled)", fontsize=10, loc="left")
     logp, kx, ky = analysis.fourier_power(data, image.dx)
     show_fft(axs[1], logp, kx, ky, kmax)
     for i, p in enumerate(peaks):
@@ -188,20 +206,19 @@ def cmd_peaks(args):
             axs[1].scatter(s * p["kx"], s * p["ky"], s=70, facecolors="none", edgecolors="tab:red", lw=1)
         axs[1].annotate(str(i + 1), (p["kx"], p["ky"]), xytext=(4, 4), textcoords="offset points", fontsize=7,
                         color="tab:red")
-    axs[1].set_title("measured peaks (numbers as in the table)", fontsize=10, loc="left")
+    axs[1].set_title("Fourier power: peaks numbered as in the table", fontsize=10, loc="left")
     fig.tight_layout()
-    fig.savefig(os.path.join(out, "peaks.png"), dpi=150)
+    fig.savefig(os.path.join(out, "peaks.png"), dpi=150, bbox_inches="tight")
     print(f"\nresults in {out}/: peaks.png (numbered peaks), measured_peaks.csv")
 
 
 def cmd_search(args):
     from . import analysis
     system = _load_system(args.system)
-    try:
-        image = analysis.load(args.image, size=args.size, channel=_channel(args.channel), scale_bar=args.scale_bar,
-                              colormap=args.colormap, origin=args.origin)
-    except (ValueError, FileNotFoundError) as err:
-        sys.exit(f"{args.image}: {err}")
+    image = _load_image(args)
+    names = [l.name for l in system.layers]
+    if args.layer not in names:
+        sys.exit(f"error: {args.system} has no layer {args.layer!r}; its layers are {', '.join(names)}")
     layer = system.layer(args.layer)
     a_values = None
     if args.a_range:
@@ -223,6 +240,10 @@ def cmd_search(args):
         print(f"\nBest: set `angle: {best[0]['angle']:.2f}`" + (f" and `a: {best[0]['a']:.4f}`" if a_values is not None
                                                                else "") + f" for {args.layer} in {args.system}, then "
               f"run `mylattice compare`. Close scores mean several orientations explain the peaks equally well.")
+        if a_values is not None and min(abs(best[0]["a"] - a_values[0]), abs(best[0]["a"] - a_values[-1])) < 1e-9:
+            print("WARNING: the best lattice constant is at the edge of the searched range, which usually means a "
+                  "spurious solution (with a free lattice constant many orientations explain the peaks). Prefer the "
+                  "search of the angle alone with a known lattice constant.")
 
 
 def cmd_compare(args):
@@ -231,11 +252,7 @@ def cmd_compare(args):
         matplotlib.use("Agg")
     from . import analysis
     system = _load_system(args.system)
-    try:
-        image = analysis.load(args.image, size=args.size, channel=_channel(args.channel), scale_bar=args.scale_bar,
-                              colormap=args.colormap, origin=args.origin)
-    except (ValueError, FileNotFoundError) as err:
-        sys.exit(f"{args.image}: {err}")
+    image = _load_image(args)
     print(f"image: {image}")
     out = args.out or os.path.splitext(os.path.basename(args.image))[0] + "_comparison"
     res = analysis.compare(image, system, out=out, kmax=args.kmax, min_amplitude=args.min_amplitude, snr=args.snr)
@@ -267,87 +284,102 @@ def cmd_fit(args):
         sys.exit(str(err))
 
 
+class _Formatter(argparse.RawDescriptionHelpFormatter):
+    """Help texts with the default values (when there is one) and the description as written."""
+
+    def _get_help_string(self, action):
+        text = action.help or ""
+        if action.option_strings and action.default not in (None, False, argparse.SUPPRESS) and "%(default)" not in text:
+            text += " (default: %(default)s)"
+        return text
+
+
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="mylattice", description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(prog="mylattice", description=__doc__, formatter_class=_Formatter)
     parser.add_argument("--version", action="store_true", help="print the version")
+    parser.add_argument("--debug", action="store_true", help="show the full Python traceback of errors")
     sub = parser.add_subparsers(dest="command")
 
-    p = sub.add_parser("materials", help="list the materials of the database")
-    p.set_defaults(func=cmd_materials)
+    def command(name, helptext, func):
+        p = sub.add_parser(name, help=helptext, description=helptext, formatter_class=_Formatter)
+        p.set_defaults(func=func)
+        return p
 
-    p = sub.add_parser("init", help="write a commented system file to edit")
+    command("materials", "list the materials of the database", cmd_materials)
+
+    p = command("init", "write a commented system file to edit", cmd_init)
     p.add_argument("path", help="system file to write, e.g. my_system.yaml")
-    p.add_argument("--layer", action="append", help="material of the database (repeat for every layer); "
-                                                    "'TaSe2-1T:sqrt13' adds a commensurate CDW")
-    p.add_argument("--name", help="name of the system")
-    p.add_argument("--size", type=float, default=100.0, help="field of view of the simulation (Angstrom)")
+    p.add_argument("--layer", action="append",
+                   help="one layer per --layer: a material of `mylattice materials` (e.g. NiBr2), NAME=MATERIAL to "
+                        "name it (e.g. HOPG=graphite), and :KIND to add a commensurate CDW (e.g. TaSe2-1T:sqrt13)")
+    p.add_argument("--name", help="name of the system (default: the file name)")
+    p.add_argument("--size", type=float, default=100.0, help="field of view of `simulate` (Angstrom)")
     p.add_argument("--force", action="store_true", help="overwrite an existing file")
-    p.set_defaults(func=cmd_init)
 
-    p = sub.add_parser("simulate", help="simulated image, its FFT and the table of harmonics")
-    p.add_argument("system", help="system file (YAML/JSON) or a fit.json of the ML inference")
-    p.add_argument("--size", type=float, help="width of the image in Angstrom (default: system file or 100)")
-    p.add_argument("--pixels", type=int, help="pixels per side (default: system file or 256)")
-    p.add_argument("--kmax", type=float, help="largest |k| shown in the FFT (1/Angstrom)")
-    p.add_argument("--min-amplitude", type=float, default=0.001, help="smallest relative amplitude listed")
+    p = command("simulate", "simulated image, its FFT and the table of harmonics", cmd_simulate)
+    p.add_argument("system", help="system file (YAML/JSON), or the fit.json of a fit")
+    p.add_argument("--size", type=float, help="width of the image in Angstrom (default: system file, else 100)")
+    p.add_argument("--pixels", type=int, help="pixels per side (default: system file, else 256)")
+    p.add_argument("--kmax", type=float, help="largest |k| shown in the FFT (1/Angstrom; default: around the "
+                                              "first-order peaks)")
+    p.add_argument("--min-amplitude", type=float, default=0.001,
+                   help="smallest amplitude listed, relative to the strongest peak")
     p.add_argument("-n", type=int, default=30, help="number of harmonics printed")
     p.add_argument("--out", help="output folder (default: <system>_simulation)")
-    p.add_argument("--show", action="store_true", help="open the figure in a window")
-    p.set_defaults(func=cmd_simulate)
+    p.add_argument("--show", action="store_true", help="also open the figure in a window")
 
-    p = sub.add_parser("harmonics", help="print the Fourier peaks of the model (order, origin, period)")
-    p.add_argument("system")
-    p.add_argument("--min-amplitude", type=float, default=0.001)
-    p.add_argument("--max-q", type=float, help="largest |q| (1/Angstrom)")
-    p.add_argument("--max-order", type=int)
-    p.add_argument("-n", type=int, default=40)
-    p.add_argument("--csv", help="also write the table to this CSV file")
-    p.set_defaults(func=cmd_harmonics)
+    p = command("harmonics", "print the Fourier peaks of the model (order, origin, period)", cmd_harmonics)
+    p.add_argument("system", help="system file (YAML/JSON)")
+    p.add_argument("--min-amplitude", type=float, default=0.001,
+                   help="smallest amplitude listed, relative to the strongest peak")
+    p.add_argument("--max-q", type=float, help="largest |q| listed (1/Angstrom)")
+    p.add_argument("--max-order", type=int, help="highest order listed")
+    p.add_argument("-n", type=int, default=40, help="number of harmonics printed")
+    p.add_argument("--csv", help="also write the full table to this CSV file")
 
-    p = sub.add_parser("peaks", help="list the peaks of a measured image (periods, angles, lattice constants)")
+    p = command("peaks", "list the peaks of a measured image (periods, angles, lattice constants)", cmd_peaks)
     _image_options(p)
-    p.add_argument("--snr", type=float, default=12.0, help="detection threshold (peak / background)")
+    p.add_argument("--snr", type=float, default=12.0, help="detection threshold (peak / background); lower it for "
+                                                           "weaker peaks")
     p.add_argument("--kmax", type=float, help="largest |k| searched (1/Angstrom)")
-    p.add_argument("-n", type=int, default=30)
+    p.add_argument("-n", type=int, default=30, help="number of peaks printed")
     p.add_argument("--out", help="output folder (default: <image>_peaks)")
-    p.set_defaults(func=cmd_peaks)
 
-    p = sub.add_parser("search", help="find the orientation (and lattice constant) of a layer from the measured "
-                                      "peaks, e.g. a substrate seen only through the moire")
-    p.add_argument("system")
+    p = command("search", "find the orientation (and lattice constant) of a layer from the measured peaks, e.g. a "
+                          "substrate seen only through the moire", cmd_search)
+    p.add_argument("system", help="system file with the other layers set")
     _image_options(p)
-    p.add_argument("--layer", required=True, help="name of the layer to search")
+    p.add_argument("--layer", required=True, help="name of the layer to search (as in the system file)")
     p.add_argument("--angles", type=float, nargs=2, metavar=("FROM", "TO"),
-                   help="angle range (deg); default: the whole rotation period of the lattice")
-    p.add_argument("--step", type=float, default=0.1, help="angle step (deg)")
-    p.add_argument("--a-range", type=float, help="also search the lattice constant within +-this fraction")
-    p.add_argument("--a-steps", type=int, default=9)
-    p.add_argument("--max-order", type=int, default=3)
-    p.add_argument("--snr", type=float, default=12.0)
-    p.set_defaults(func=cmd_search)
-
-    p = sub.add_parser("compare", help="identify the peaks of a measured image with the harmonics of the model")
-    p.add_argument("system")
-    _image_options(p)
-    p.add_argument("--kmax", type=float, help="largest |k| shown and searched (1/Angstrom)")
-    p.add_argument("--min-amplitude", type=float, default=0.01, help="smallest relative amplitude circled")
+                   help="angle range in degrees (default: the whole rotation period of the lattice)")
+    p.add_argument("--step", type=float, default=0.1, help="angle step (degrees)")
+    p.add_argument("--a-range", type=float, help="also search the lattice constant within +-this fraction "
+                                                 "(slower, and less reliable: see the tutorial)")
+    p.add_argument("--a-steps", type=int, default=9, help="number of lattice constants tried with --a-range")
+    p.add_argument("--max-order", type=int, default=3, help="highest order of the harmonics used to explain peaks")
     p.add_argument("--snr", type=float, default=12.0, help="peak detection threshold (peak / background)")
-    p.add_argument("-n", type=int, default=40)
-    p.add_argument("--out", help="output folder (default: <image>_comparison)")
-    p.add_argument("--show", action="store_true")
-    p.set_defaults(func=cmd_compare)
 
-    p = sub.add_parser("fit", help="refine the parameters against a measured image (CPU; needs PyTorch)")
+    p = command("compare", "label every measured peak with the harmonic of the model that produces it", cmd_compare)
+    p.add_argument("system", help="system file (YAML/JSON)")
+    _image_options(p)
+    p.add_argument("--kmax", type=float, help="largest |k| shown and searched (1/Angstrom; default: around the "
+                                              "first-order peaks)")
+    p.add_argument("--min-amplitude", type=float, default=0.01,
+                   help="smallest amplitude of the circled harmonics, relative to the strongest peak")
+    p.add_argument("--snr", type=float, default=12.0, help="peak detection threshold (peak / background)")
+    p.add_argument("-n", type=int, default=40, help="number of peaks printed")
+    p.add_argument("--out", help="output folder (default: <image>_comparison)")
+    p.add_argument("--show", action="store_true", help="also open the figure in a window")
+
+    p = command("fit", "refine the parameters against a measured image (CPU; needs PyTorch)", cmd_fit)
     p.add_argument("system", help="system file with the starting values")
     _image_options(p)
     p.add_argument("--a-range", type=float, default=0.05, help="lattice constants free within +-this fraction")
     p.add_argument("--angle-range", type=float, default=3.0, help="angles free within +-this (degrees)")
     p.add_argument("--fix-geometry", action="store_true", help="keep lattice constants and angles fixed")
-    p.add_argument("--iterations", type=int, default=600)
+    p.add_argument("--iterations", type=int, default=600, help="iterations of the refinement")
     p.add_argument("--pixels", type=int, default=256, help="resolution of the fit (larger images are resampled)")
     p.add_argument("--out", help="output folder (default: <image>_fit)")
-    p.set_defaults(func=cmd_fit)
 
     args = parser.parse_args(argv)
     if args.version:
@@ -357,7 +389,16 @@ def main(argv=None):
     if not getattr(args, "func", None):
         parser.print_help()
         return
-    args.func(args)
+    if args.debug:
+        args.func(args)
+        return
+    try:
+        args.func(args)
+    except KeyboardInterrupt:
+        sys.exit("interrupted")
+    except (ValueError, KeyError, TypeError, FileNotFoundError, IndexError, OSError) as err:
+        message = err.args[0] if isinstance(err, KeyError) and err.args else err
+        sys.exit(f"error: {message}\n(run with --debug for the full traceback)")
 
 
 if __name__ == "__main__":

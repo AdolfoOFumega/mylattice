@@ -21,11 +21,13 @@ heterostructures*.
 - **Automatic inference:** a gradient fit on a normal computer. With a GPU, the neural networks of the paper
   also give calibrated uncertainties.
 
-<p align="center"><img src="docs/images/comparison_example.png" width="560" alt="measured image and its FFT with the harmonics of the model circled; simulation of the model"></p>
+<p align="center"><img src="docs/images/comparison_example.jpg" width="560" alt="measured image and its FFT with the harmonics of the model circled; simulation of the model"></p>
 
 ## Install
 
-Python 3.8 or newer. In a terminal, in this folder:
+Python 3.8 or newer (e.g. from [Anaconda](https://www.anaconda.com/download)). Get the code with
+`git clone https://github.com/AdolfoOFumega/mylattice.git` or as a ZIP from the GitHub page ("Code" → "Download
+ZIP"), then in a terminal (Windows: "Anaconda Prompt"), in the mylattice folder:
 
 ```bash
 pip install .            # everything except the fits and the neural networks
@@ -36,8 +38,8 @@ pip install ".[ml]"      # also `mylattice fit` and `mylattice-ml` (installs PyT
 
 ```bash
 mylattice peaks scan.sxm --channel Z                       # peaks of your image -> lattice constants, angles
-mylattice init my_system.yaml --layer graphite --layer NiBr2   # template; edit with the values from `peaks`
-mylattice search my_system.yaml scan.sxm --layer graphite  # orientation of a lattice seen only through the moire
+mylattice init my_system.yaml --layer HOPG=graphite --layer NiBr2   # template; edit with the values from `peaks`
+mylattice search my_system.yaml scan.sxm --layer HOPG      # orientation of a lattice seen only through the moire
 mylattice compare my_system.yaml scan.sxm                  # every measured peak labelled: order and origin
 mylattice fit my_system.yaml scan.sxm                      # refine all parameters (optional, PyTorch)
 ```
@@ -52,7 +54,7 @@ system = Heterostructure([Layer.from_material("graphite", name="HOPG", angle=11.
                           Layer.stripe(26.6, angle=64.5, amplitude=0.06)],
                          order=3, beta=5.5, gamma=1.0, z=4.2)
 print(system.summary())                                    # twist angles, moire periods
-system.simulate(size=127.5, pixels=256).plot()             # simulated image and FFT, harmonics circled
+system.simulate(size=127.5, pixels=256).plot(path="sim.png")   # image and FFT, harmonics circled (saved)
 print(system.harmonics().to_text(20))                      # Fourier peaks: order, origin, period, amplitude
 analysis.compare(analysis.load("scan.sxm", channel="Z"), system, out="comparison")
 ```

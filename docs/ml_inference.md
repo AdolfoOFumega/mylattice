@@ -15,16 +15,23 @@ Requirements:
 
 1. **Configuration** (YAML): the lattices with the prior ranges of their parameters, the image geometry (pixels,
    pixel size), the STM artifacts and the training settings. Start from the configurations of the paper in
-   [examples/paper/ml/](../examples/paper/ml/), or write one from the materials database:
+   [examples/paper/ml/](../examples/paper/ml/), or write one from the materials database. For example, for the
+   127.5 Å sample image of the tutorial:
 
    ```bash
    mylattice-ml init-config --name my_system --lattice NiBr2 --lattice graphite --stripe 15-45 \
-       --pixels 256 --pixel-size 0.5 --out my_system_ml.yaml
+       --coefficients exponential --pixels 256 --pixel-size 0.498 \
+       --image scan.txt --scan-size 127.5 --out my_system_ml.yaml
    mylattice-ml check-config my_system_ml.yaml        # priors and harmonic structure
-   mylattice-ml prior-check my_system_ml.yaml --image scan.png --out prior_check.png   # do synthetic images look like yours?
+   mylattice-ml prior-check my_system_ml.yaml --image scan.txt --out prior_check.png   # do synthetic images look like yours?
    ```
 
-   - **Pixel size.** Choose it to match your images: 256 px over the field of view of your scans.
+   - **Coefficients.** `--coefficients exponential` gives the model of the paper (β, γ). Without it,
+     `init-config` writes independent weights for every order, as in earlier versions.
+   - **Pixel size.** `pixels × pixel_size` must not exceed the width of your images (here 256 × 0.498 Å =
+     127.5 Å). The networks work on this grid, and larger images are resampled onto its central part.
+   - **Image size.** For PNG/JPG images give `--scan-size` (Å) or `--scale-bar` (Å). Raw files carry their
+     size.
    - **Lattice-constant priors.** Make them wide enough for the scanner calibration (±5–15 %).
    - **Artifacts.** If your images have large defects, widen the adsorbate and vacancy ranges in `artifacts`.
 
@@ -46,7 +53,8 @@ Requirements:
    mylattice-ml infer step2_config.yaml --image scan.sxm --no-refine --out step2
    ```
 
-   `examples/paper/ml/run_two_step.sh CONFIG IMAGE` runs steps 2 and 3 in one go.
+   `examples/paper/ml/run_two_step.sh CONFIG IMAGE` runs items 2 and 3 (steps 1 and 2 of the protocol) in one
+   go.
 
 4. **Result.** `step2/` contains the following files:
 
@@ -59,6 +67,19 @@ Requirements:
 
    Lattices known from other measurements (for example the substrate) can be pinned in step 2 with
    `condition --override known.json`.
+
+   **Where things go.**
+   - The trained networks are written to `<output>` (default `runs/<name>/`). This path is relative to the folder
+     of the configuration file, or to `storage.root` if the config sets it (`${MYLATTICE_ML_ROOT}` in configs
+     from `init-config`, if that variable is set).
+   - `infer` reads the image size, channel and colour map from the `experiment` section of the config:
+     `scan_size`, `scale_bar`, `channel`, `colormap`, `origin`. Adapt it to your image. A `scan_size` there
+     overrides the size stored in raw files.
+   - **Superstructures** in these configs are written `tie: {to: NbSe2, superstructure: 3x3}` (or `scale`,
+     `angle`). In system files they are written `superstructure_of` + `kind`.
+   - **Uncertainties.** Only the networks give calibrated ones: their 68 % intervals, in `report.json` under
+     `network`. The Laplace uncertainties of a refinement (`mylattice fit`, `mylattice-ml refine`) are lower
+     bounds, because they ignore model errors and correlated noise.
 
 ## Testing a network on synthetic data
 

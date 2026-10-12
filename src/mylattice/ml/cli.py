@@ -13,7 +13,7 @@ import numpy as np
 try:
     import torch
 except ImportError:                                   # pragma: no cover - depends on the environment
-    sys.exit("mylattice-ml needs PyTorch: pip install \"mylattice[ml]\" (see https://pytorch.org for GPU builds)")
+    sys.exit("mylattice-ml needs PyTorch: in the mylattice folder run  pip install \".[ml]\"  (GPU builds: https://pytorch.org)")
 
 
 def _config(path):
@@ -75,8 +75,11 @@ def cmd_init_config(args):
     raw = {
         "name": args.name, "seed": 1, "device": "auto",
         "system": {"order": args.order, "reference": lattices[0]["name"], "lattices": lattices,
-                   "coefficients": {"s": {n: {"log_uniform": [0.01, 3.0]} for n in range(2, args.order + 1)},
-                                    "c": {n: {"log_uniform": [0.02, 30.0]} for n in range(2, args.order + 1)}},
+                   "coefficients": ({"model": "exponential", "beta": {"log_uniform": [0.05, 8.0]},
+                                     "gamma": {"log_uniform": [0.05, 20.0]}}
+                                    if args.coefficients == "exponential" else
+                                    {"s": {n: {"log_uniform": [0.01, 3.0]} for n in range(2, args.order + 1)},
+                                     "c": {n: {"log_uniform": [0.02, 30.0]} for n in range(2, args.order + 1)}}),
                    "transfer": {"kappa": 1.087, "z": {"uniform": [0.0, 5.0]}, "blur_sigma": {"fixed": 0.0}}},
         "image": {"pixels": args.pixels, "pixel_size": args.pixel_size, "fast_axis": "x", "bandlimit": True,
                   "preprocess": {"plane_order": 1, "line_level": "median", "clip_sigma": 5.0},
@@ -104,6 +107,9 @@ def network_widths(report, raw, k=3.0, rel_bounds=(0.002, 0.05), angle_bounds=(0
     every lattice constant (relative) and angle (degrees), clipped to the given bounds. Returns
     {lattice name: {"a": rel, "b": rel, "angle": deg}}.
     """
+    if "network" not in report:
+        raise ValueError("this result has no network posterior (it comes from a refinement such as `mylattice fit`): "
+                         "use `condition --widths fixed`")
     net = report["network"]
     scalar, angles = net["scalar"], net["angle"]
     reference = raw["system"]["reference"]
@@ -484,6 +490,9 @@ def main(argv=None):
                    help="material of the database, first = reference; 'NbSe2:3x3' adds a tied CDW")
     p.add_argument("--stripe", action="append", help="stripe period range in Angstrom, e.g. 15-45")
     p.add_argument("--order", type=int, default=3)
+    p.add_argument("--coefficients", choices=["free", "exponential"], default="free",
+                   help="weights of the orders: 'exponential' = beta and gamma (the model of the paper), 'free' = "
+                        "independent s_n, c_n per order (default, as in earlier versions)")
     p.add_argument("--rel", type=float, default=0.15, help="relative width of the lattice-constant priors")
     p.add_argument("--pixels", type=int, default=256)
     p.add_argument("--pixel-size", type=float, default=0.5, help="Angstrom per pixel of the training images")
@@ -618,8 +627,16 @@ def main(argv=None):
         p.add_argument("--device", default="cpu")
         p.set_defaults(func=func)
 
+    parser.add_argument("--debug", action="store_true", help="show the full Python traceback of errors")
     args = parser.parse_args(argv)
-    args.func(args)
+    if args.debug:
+        args.func(args)
+        return
+    try:
+        args.func(args)
+    except (FileNotFoundError, ValueError, KeyError) as err:
+        message = err.args[0] if isinstance(err, KeyError) and err.args else err
+        sys.exit(f"error: {message}\n(run with --debug for the full traceback)")
 
 
 if __name__ == "__main__":

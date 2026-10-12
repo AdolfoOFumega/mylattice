@@ -42,6 +42,25 @@ from .materials import SUPERSTRUCTURES, get_material
 from .spectral import Spectrum, decay_constant, exponential_coefficients
 
 LATTICE_TYPES = ("triangular", "honeycomb", "square", "rectangular", "stripe")
+LAYER_KEYS = ("name", "material", "type", "a", "b", "angle", "amplitude", "superstructure_of", "kind", "scale",
+              "rotation", "mirror")
+SYSTEM_KEYS = ("name", "layers", "model", "image", "shifts", "drift", "_note")
+
+
+def _number(value, what, layer=None):
+    """float(value) with a readable error (e.g. a decimal comma in a system file)."""
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        where = f"layer {layer!r}: " if layer else ""
+        raise ValueError(f"{where}{what} = {value!r} is not a number (use a decimal point, e.g. 3.36)") from None
+
+
+def _short(x):
+    """Float rounded to 7 significant digits for the system files."""
+    return float(f"{x:.7g}")
 # rotation period of each lattice type (degrees): angles are equivalent modulo this period
 ANGLE_PERIOD = {"triangular": 60.0, "honeycomb": 60.0, "square": 90.0, "rectangular": 180.0, "stripe": 180.0}
 
@@ -76,6 +95,8 @@ class Layer:
     def __init__(self, name, lattice_type="triangular", a=None, b=None, angle=0.0, amplitude=1.0, material=None,
                  tie=None):
         lattice_type = str(lattice_type).lower()
+        a, b = _number(a, "a", name), _number(b, "b", name)
+        angle, amplitude = _number(angle, "angle", name), _number(amplitude, "amplitude", name)
         if lattice_type not in LATTICE_TYPES:
             raise ValueError(f"Layer {name!r}: unknown lattice type {lattice_type!r}; choose one of "
                              f"{', '.join(LATTICE_TYPES)}")
@@ -152,11 +173,11 @@ class Layer:
             out["scale"] = self.tie["scale"]
             out["rotation"] = self.tie["rotation"]
         else:
-            out["a"] = self.a
+            out["a"] = _short(self.a)
             if self.b is not None:
-                out["b"] = self.b
-            out["angle"] = self.angle
-        out["amplitude"] = self.amplitude
+                out["b"] = _short(self.b)
+            out["angle"] = _short(self.angle)
+        out["amplitude"] = _short(self.amplitude)
         return out
 
     @classmethod
@@ -166,13 +187,18 @@ class Layer:
         name = d.get("name") or d.get("material")
         if not name:
             raise ValueError(f"layer entry {d}: give a name (or a material)")
-        amplitude = float(d.get("amplitude", 1.0))
+        unknown = sorted(set(d) - set(LAYER_KEYS), key=str)
+        if unknown:
+            hint = (" (a decimal comma? write 3.36, not 3,36)" if any(isinstance(k, (int, float)) for k in unknown)
+                    else "")
+            raise ValueError(f"layer {name!r}: unknown key(s) {unknown}{hint}; allowed: {', '.join(LAYER_KEYS)}")
+        amplitude = _number(d.get("amplitude", 1.0), "amplitude", name)
         if "superstructure_of" in d:
             return cls.superstructure(d["superstructure_of"], kind=d.get("kind"), scale=d.get("scale"),
                                       rotation=d.get("rotation"), amplitude=amplitude, name=name,
                                       lattice_type=d.get("type", "triangular"), mirror=bool(d.get("mirror", False)))
         if "material" in d:
-            layer = cls.from_material(d["material"], name=name, angle=float(d.get("angle", 0.0)),
+            layer = cls.from_material(d["material"], name=name, angle=_number(d.get("angle", 0.0), "angle", name),
                                       amplitude=amplitude, a=d.get("a"), b=d.get("b"))
             if "type" in d and d["type"] != layer.lattice_type:
                 layer.lattice_type = str(d["type"]).lower()
@@ -345,8 +371,8 @@ class Heterostructure:
             for lj in lattices[i + 1:]:
                 info = moire(self, li.name, lj.name)
                 if info is not None and info["period"] > max(self.geometry(li)[0], self.geometry(lj)[0]):
-                    pairs.append(f"  {li.name} / {lj.name}: twist {info['twist']:.3f} deg, longest moire period "
-                                 f"{info['period']:.2f} A at {info['angle']:.1f} deg")
+                    pairs.append(f"  {lj.name} rotated by {info['twist']:+.3f} deg relative to {li.name}: longest "
+                                 f"moire period {info['period']:.2f} A (wavevector at {info['angle']:.1f} deg)")
         if pairs:
             lines.append("  moire of the atomic lattices (difference of first-shell wavevectors):")
             lines += pairs
@@ -368,19 +394,27 @@ class Heterostructure:
     # ------------------------------------------------------------------ files
     def to_dict(self):
         out = {"name": self.name, "layers": [layer.to_dict() for layer in self.layers],
-               "model": {"order": self.order, "beta": self.beta, "gamma": self.gamma, "z": self.z,
-                         "work_function": self.work_function}}
+               "model": {"order": self.order, "beta": _short(self.beta), "gamma": _short(self.gamma),
+                         "z": _short(self.z), "work_function": self.work_function}}
         if self.shifts is not None:
             out["shifts"] = np.round(self.shifts, 6).tolist()
         if self.drift is not None:
             out["drift"] = [round(v, 6) for v in self.drift]
+            out["_note"] = ("shifts and drift come from a fit to an image: the drift distorts the image like a scan "
+                            "distortion and moves the Fourier peaks; remove both lines to get the undistorted model")
         return out
 
     @classmethod
     def from_dict(cls, d):
         """Heterostructure from a system-file dictionary (see docs/system_file.md)."""
-        if "layers" not in d:
-            raise ValueError("a system file needs a `layers:` list")
+        if not isinstance(d, dict) or "layers" not in d:
+            raise ValueError("a system file needs a `layers:` list (see docs/system_file.md)")
+        unknown = sorted(set(d) - set(SYSTEM_KEYS))
+        if unknown:
+            raise ValueError(f"unknown section(s) {unknown}; allowed: {', '.join(k for k in SYSTEM_KEYS if k[0] != '_')}")
+        image = dict(d.get("image") or {})
+        if set(image) - {"size", "pixels"}:
+            raise ValueError(f"unknown image settings {sorted(set(image) - {'size', 'pixels'})}; allowed: size, pixels")
         model = dict(d.get("model", {}))
         unknown = set(model) - {"order", "beta", "gamma", "z", "work_function"}
         if unknown:
@@ -458,7 +492,10 @@ def moire(system, first, second):
     ok = k > 1e-9
     if not np.any(ok):
         return {"twist": 0.0, "period": float("inf"), "angle": 0.0, "q": 0.0}
-    i = np.argmin(np.where(ok, k, np.inf))
+    kmin = np.min(np.where(ok, k, np.inf))
+    # the equivalent directions of the shortest difference: report the one with the smallest angle (0-180 deg)
+    same = np.where(ok & (k < kmin * (1 + 1e-6)))[0]
+    i = same[np.argmin(np.degrees(np.arctan2(diff[same, 1], diff[same, 0])) % 180.0)]
     period = ANGLE_PERIOD.get(li.lattice_type, 60.0)
     if ANGLE_PERIOD.get(lj.lattice_type, 60.0) != period:
         period = 360.0
@@ -495,7 +532,8 @@ class HarmonicTable:
         sel = ~spectrum.is_dc & (np.abs(spectrum.coef) > 0)
         keys, q, coef, order = spectrum.keys[sel], spectrum.q[sel].copy(), spectrum.coef[sel].copy(), spectrum.order[sel]
         mask = spectrum.lattice_mask[sel]
-        flip = (q[:, 0] < -q_tol) | ((np.abs(q[:, 0]) <= q_tol) & (q[:, 1] < 0))
+        # one member of every +-q pair: the one with its angle in [0, 180) deg (ky > 0, or ky = 0 and kx > 0)
+        flip = (q[:, 1] < -q_tol) | ((np.abs(q[:, 1]) <= q_tol) & (q[:, 0] < 0))
         q[flip] *= -1
         coef[flip] = np.conj(coef[flip])
         keys = np.where(flip[:, None], -keys, keys)
@@ -553,7 +591,7 @@ class HarmonicTable:
 
     @property
     def q_vectors(self):
-        """(P, 2) array of the wavevectors (half plane; the peaks are at +-q)."""
+        """(P, 2) array of the wavevectors (angle in [0, 180) deg; the peaks are at +-q)."""
         return np.array([[r["kx"], r["ky"]] for r in self.rows]).reshape(-1, 2)
 
     def filter(self, order=None, max_order=None, kind=None, layers=None, min_amplitude=None, max_q=None):
@@ -671,8 +709,8 @@ class Simulation:
         base = os.path.join(folder, prefix)
         np.save(base + "_image.npy", self.image)
         np.savetxt(base + "_image.txt", self.image[::-1], fmt="%.6g",
-                   header=f"mylattice simulation, {self.image.shape[1]} x {self.image.shape[0]} px, "
-                          f"width {self.size:.4f} A (top row first)")
+                   header=f"Channel: mylattice simulation (top row first)\nWidth: {self.size / 10:.6g} nm\n"
+                          f"Height: {self.image.shape[0] * self.dx / 10:.6g} nm")
         self.harmonics(min_amplitude).to_csv(base + "_harmonics.csv")
         self.system.save(base + "_system.yaml")
         if figure:

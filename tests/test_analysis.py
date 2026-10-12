@@ -34,7 +34,7 @@ def test_text_matrix_loader(tmp_path):
         rows = [line for line in f if not line.startswith("#")]
     bare = tmp_path / "bare.asc"
     bare.write_text("".join(rows))
-    with pytest.raises(ValueError, match="scan size"):
+    with pytest.raises(ValueError, match="--size"):
         analysis.load(str(bare))
     assert analysis.load(str(bare), size=50.0).dx == pytest.approx(0.25)
 
@@ -111,3 +111,27 @@ def test_compare_writes_outputs(tmp_path):
     for name in ("comparison.png", "assignment.csv", "measured_peaks.csv", "simulation_system.yaml"):
         assert os.path.exists(os.path.join(out, name))
     assert result["simulation"].image.shape == (200, 200)
+
+
+@pytest.mark.parametrize("width, unit", [("12.75", "nm"), ("0.01275", "µm"), ("0.01275", "μm"),
+                                         ("127.5", "Å"), ("127.5", "A")])
+def test_text_matrix_units(tmp_path, width, unit):
+    path = tmp_path / "m.txt"
+    path.write_text(f"# Width: {width} {unit}\n1 2\n3 4\n", encoding="utf-8")
+    assert analysis.load(str(path)).dx == pytest.approx(127.5 / 2)
+
+
+def test_text_matrix_unknown_unit(tmp_path):
+    path = tmp_path / "m.txt"
+    path.write_text("# Width: 12 furlongs\n1 2\n3 4\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="unknown unit"):
+        analysis.load(str(path))
+
+
+def test_peak_angles_match_wavevectors(tmp_path):
+    path, _ = measurement(nibr2_like(), tmp_path)
+    for p in analysis.find_peaks(analysis.load(path)):
+        assert p["ky"] >= 0
+        assert p["angle"] == pytest.approx(np.degrees(np.arctan2(p["ky"], p["kx"])) % 180.0, abs=1e-6)
+    for h in nibr2_like().harmonics():
+        assert h["angle"] == pytest.approx(np.degrees(np.arctan2(h["ky"], h["kx"])), abs=1e-6)

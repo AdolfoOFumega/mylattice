@@ -34,7 +34,9 @@ experimental systems:
 python nibr2_hopg.py --image scan.png --size 127.5
 ```
 
-The script then also identifies every measured peak (`output/<system>/comparison/`).
+The script then also identifies every measured peak (`output/<system>/comparison/`). For this comparison it
+uses the model without the registry and scan drift of the paper fit, which belong to the paper image. For other
+images of your own, follow the [tutorial](../../tutorials/README.md) with your own system file.
 
 ## Neural networks
 
@@ -52,5 +54,9 @@ With a GPU, the full protocol for one image runs with:
 ```bash
 bash ml/run_two_step.sh ml/nibr2_hopg.yaml scan.png
 ```
+
+The size of the image comes from the `experiment` section of the configuration. `nibr2_hopg.yaml` reads it from
+a 5 nm scale bar burned into the image (`scale_bar`); the other configurations use `scan_size`. Adapt it to your
+image.
 
 Details: [docs/ml_inference.md](../../docs/ml_inference.md).

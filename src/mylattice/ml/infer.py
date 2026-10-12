@@ -127,6 +127,10 @@ def run_inference(args, use_network=True, log=print):
     if use_network:
         from .train import run_dir
         checkpoints = args.checkpoint or [os.path.join(run_dir(config), "best.pt")]
+        for path in checkpoints:
+            if not os.path.exists(path):
+                raise FileNotFoundError(f"no trained network at {path}: train it first with `mylattice-ml train "
+                                        f"{args.config}` (or give --checkpoint)")
         decoded = network_estimate(checkpoints, image, log=log)
         init = decoded["params"]
         report["network"] = {

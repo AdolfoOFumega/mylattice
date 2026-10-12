@@ -127,7 +127,9 @@ def fit_image(system, image_path, out="fit", size=None, channel=0, colormap="lum
         fitted_system.yaml     the refined parameters (a system file: simulate, compare, fit again)
         comparison.png         measurement and fitted model, with the harmonics identified in the FFT
         assignment.csv         every measured Fourier peak with its order and origin
-        fit.json, report.json  full result of the refinement (metrics, uncertainties, correlations)
+        fit.json, report.json  full result of the refinement (metrics, Laplace uncertainties and correlations; the
+                               uncertainties are lower bounds: they ignore model errors and correlated noise)
+        refine.log             log of the refinement
         refine_config.yaml     the configuration used (can be run with `mylattice-ml refine`)
 
     Returns the fitted Heterostructure.
@@ -135,7 +137,8 @@ def fit_image(system, image_path, out="fit", size=None, channel=0, colormap="lum
     try:
         import torch  # noqa: F401
     except ImportError as err:
-        raise ImportError("`fit` needs PyTorch (pip install 'mylattice[ml]'); `simulate` and `compare` do not") from err
+        raise ImportError("`fit` needs PyTorch: in the mylattice folder run  pip install \".[ml]\"  (`simulate`, "
+                          "`peaks`, `search` and `compare` do not need it)") from err
     import yaml
     from .analysis import compare
     from .ml.cli import main as ml_main
@@ -147,8 +150,13 @@ def fit_image(system, image_path, out="fit", size=None, channel=0, colormap="lum
     with open(cfg, "w") as f:
         f.write("# Written by mylattice fit (mylattice.fitting.ml_config)\n")
         yaml.safe_dump(raw, f, sort_keys=False, default_flow_style=None)
-    ml_main(["refine", cfg, "--image", os.path.abspath(image_path), "--init", "reference", "--out", out,
-             "--iterations", str(int(iterations))])
+    import contextlib
+    log_path = os.path.join(out, "refine.log")
+    if verbose:
+        print(f"refining (about a minute; details in {log_path}) ...")
+    with open(log_path, "w") as log, contextlib.redirect_stdout(log):
+        ml_main(["refine", cfg, "--image", os.path.abspath(image_path), "--init", "reference", "--out", out,
+                 "--iterations", str(int(iterations))])
     with open(os.path.join(out, "fit.json")) as f:
         fitted = Heterostructure.from_fit(json.load(f))
     fitted.name = (system.name + " (fitted)").strip()
@@ -163,5 +171,6 @@ def fit_image(system, image_path, out="fit", size=None, channel=0, colormap="lum
         if m:
             print(f"agreement: real-space correlation {m.get('real_space_corr', float('nan')):.3f}, "
                   f"log-FFT correlation {m.get('log_fft_corr', float('nan')):.3f}")
-        print(f"results in {out}/ (fitted_system.yaml, comparison.png, assignment.csv)")
+        print(f"results in {out}/: fitted_system.yaml (the refined model), comparison.png, assignment.csv; "
+              f"fit.json and report.json hold the full result (report.json uncertainties are lower bounds)")
     return fitted

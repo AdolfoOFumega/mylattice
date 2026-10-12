@@ -133,7 +133,7 @@ def test_from_fit_reproduces_shifts_and_drift(tmp_path):
 
 def test_summary_mentions_twist_and_moire():
     text = fig1().summary()
-    assert "twist 15.000 deg" in text and "14.89 A" in text
+    assert "II rotated by +15.000 deg relative to I" in text and "14.89 A" in text
 
 
 def test_table_text_and_csv(tmp_path):
@@ -142,3 +142,15 @@ def test_table_text_and_csv(tmp_path):
     path = table.to_csv(str(tmp_path / "h.csv"))
     lines = open(path).read().splitlines()
     assert lines[0].startswith("kx_1/A") and len(lines) == len(table) + 1
+
+
+def test_system_file_validation(tmp_path):
+    path = tmp_path / "s.yaml"
+    for text, message in [("layers:\n  - {name: A, a: 3.36, angel: 5}\n", "unknown key"),
+                          ("layers:\n  - {name: A, a: 3.36}\nmodle: {z: 2}\n", "unknown section"),
+                          ("layers:\n  - name: A\n    a: 3,36\n", "decimal point"),
+                          ("layers:\n  - {name: A, a: 3,36}\n", "decimal comma"),
+                          ("layers:\n  - {name: A, a: 3.36}\nimage: {sizes: 3}\n", "unknown image settings")]:
+        path.write_text(text)
+        with pytest.raises(ValueError, match=message):
+            Heterostructure.from_file(str(path))

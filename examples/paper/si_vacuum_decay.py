@@ -71,6 +71,7 @@ for (shell, order), values in sorted(ratios.items()):
     if shell > 1.01:
         ax.semilogy(list(values), list(values.values()), color=color[order], lw=1.2)
         ax.text(6.05, list(values.values())[-1], f"{shell:.2f}", fontsize=6, color=color[order], va="center")
+ax.set_xlim(0, 6.7)
 ax.set_xlabel("z (Å)")
 ax.set_ylabel("shell / first shell")
 ax.set_title("Bragg shells relative to the first one (label: |G|/g$_1$)", fontsize=10)

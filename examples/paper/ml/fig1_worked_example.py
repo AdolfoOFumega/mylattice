@@ -9,6 +9,8 @@ system with realistic artifacts, analysed without a GPU.
   3. `mylattice compare`: which measured peaks the starting model explains.
   4. `mylattice fit`: gradient refinement on the CPU (about a minute) of all parameters.
   5. The recovered parameters against the true ones.
+  6. If the trained networks of the paper are installed (docs/ml_inference.md), step 1 of the network on the
+     same image, on the CPU and without a starting model.
 
 The paper uses trained networks instead of step 4 (two-step protocol, run_two_step.sh, GPU); they need no
 starting model and give calibrated uncertainties. This example shows the same reconstruction on a CPU.
@@ -66,4 +68,13 @@ print(f"A_II/A_I   {ratio(truth):8.4f}  {ratio(start):8.4f}  {ratio(fitted):8.4f
 print(f"beta*A_I   {truth.beta * truth.layers[0].amplitude:8.4f}  {start.beta:8.4f}  "
       f"{fitted.beta * fitted.layers[0].amplitude:8.4f}")
 print(f"gamma      {truth.gamma:8.4f}  {start.gamma:8.4f}  {fitted.gamma:8.4f}")
+
+# 6. with the trained network of the paper (if installed in ml/runs/, see docs/ml_inference.md): step 1 on the CPU,
+#    without any starting model (about 20 s)
+network = os.path.join(HERE, "runs", "fig1_bilayer", "best.pt")
+if os.path.exists(network):
+    ml(["infer", os.path.join(HERE, "fig1_bilayer.yaml"), "--image", measurement, "--truth",
+        os.path.join(OUT, "truth.json"), "--no-refine", "--out", os.path.join(OUT, "network_step1")])
+else:
+    print("\n(the trained network of the paper is not installed: skipping the network estimate)")
 print(f"\nresults in {OUT}")

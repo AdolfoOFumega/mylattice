@@ -35,6 +35,7 @@ def main():
     parser.add_argument("entries", nargs="+", help="NAME=CONFIG:CHECKPOINT")
     parser.add_argument("--out", required=True)
     parser.add_argument("--zip", action="store_true", help="also write <out>.zip")
+    parser.add_argument("--readme", help="README file copied into the release")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
     manifest = {"description": "Trained networks of the paper 'High-order moire modulations in van der Waals "
@@ -46,6 +47,9 @@ def main():
         raw = yaml.safe_load(open(config))
         raw["name"], raw["output"] = name, f"runs/{name}"
         raw.pop("storage", None)
+        if raw.get("experiment"):                          # no local paths or crops of a particular image file
+            raw["experiment"] = {k: v for k, v in raw["experiment"].items() if k != "crop"}
+            raw["experiment"]["path"] = "measured_image.png"
         with open(os.path.join(args.out, f"{name}.yaml"), "w") as f:
             f.write(f"# Configuration of the network {name} (packaged by tools/package_networks.py from "
                     f"{os.path.basename(config)})\n")
@@ -64,6 +68,8 @@ def main():
         print(f"{name}: {os.path.getsize(dest) / 1e6:.1f} MB, {ckpt.get('step')} steps")
     with open(os.path.join(args.out, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1)
+    if args.readme:
+        shutil.copyfile(args.readme, os.path.join(args.out, "README.md"))
     if args.zip:
         shutil.make_archive(args.out.rstrip("/"), "zip", args.out)
         print(f"wrote {args.out.rstrip('/')}.zip")

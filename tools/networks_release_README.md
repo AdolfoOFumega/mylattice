@@ -1,0 +1,37 @@
+# Trained networks of the paper "High-order moiré modulations in van der Waals heterostructures"
+
+Networks of the two-step machine-learning inference of mylattice (`mylattice.ml`). Unpack this folder into
+`examples/paper/ml/` of the mylattice repository. Each configuration then finds its network in `runs/<name>/`.
+
+| name | step | system | used for |
+|---|---|---|---|
+| `fig1_bilayer` | 1 | any two triangular lattices (a_I 5.6–7.5 Å, a_II 4.0–5.4 Å), 10 × 10 nm², 256 px | tests of the ML section (Fig. 2) |
+| `fig1_bilayer_step2` | 2 | the worked example of Fig. 2 | |
+| `nibr2_hopg` | 1 | NiBr₂ + HOPG + stripe, 12.75 nm, 256 px | Fig. 3 |
+| `nibr2_hopg_step2` | 2 | the NiBr₂/HOPG image of Fig. 3 | |
+| `snte_nbse2` | 1 | SnTe + NbSe₂ + 3×1 CDW stripe, 25 nm, 256 px | Fig. 4 |
+| `snte_nbse2_step2` | 2 | the SnTe/NbSe₂ image of Fig. 4 | |
+| `tase2_hopg` | 1 | TaSe₂ CDW (reference) + TaSe₂ + HOPG tied, 10.44 nm, 256 px | Fig. 5 |
+| `tase2_hopg_step2` | 2 | the TaSe₂/HOPG map of Fig. 5 | |
+
+**Running them.** They run on a CPU, in about 20 s per image including the reconstruction:
+
+```bash
+cd examples/paper
+mylattice-ml infer ml/nibr2_hopg.yaml --image data/measurements/nibr2_hopg_synthetic.txt --no-refine --out step1
+mylattice-ml infer ml/nibr2_hopg_step2.yaml --image data/measurements/nibr2_hopg_synthetic.txt --no-refine --out step2
+```
+
+**Image geometry.**
+- **Step-1 networks** work for any image of their system with the field of view and pixels of their
+  configuration (`image` section). Larger images are resampled onto that grid.
+- **Step-2 networks** belong to the image of the paper. The synthetic stand-ins in
+  `examples/paper/data/measurements/` share its geometry.
+
+**SnTe.** The step-2 network `snte_nbse2_step2` was trained with the geometry of the step-1 network of an earlier
+model (independent weights per order). The exponential-law step-1 network `snte_nbse2` finds a twin solution of
+the weak NbSe₂ lattice on the paper image (Supplementary Section S1).
+
+`manifest.json` lists the SHA-256 checksum, size, training steps and validation metrics of every network. Every
+`best.pt` contains the weights (exponential moving average), the training configuration, its fingerprint and the
+calibration of the uncertainties.

@@ -432,7 +432,8 @@ def cmd_synth(args):
     if args.z is not None:
         truth["z"] = torch.tensor([args.z], dtype=torch.float64)
     image, true, grid = synthetic_measurement(config, truth, seed=args.seed, noise=args.noise,
-                                              strength=args.strength, clean=args.clean)
+                                              strength=args.strength, clean=args.clean,
+                                              keep_registry=args.keep_registry)
     os.makedirs(args.out, exist_ok=True)
     np.savez_compressed(os.path.join(args.out, "measurement.npz"), data=image.astype(np.float32), dx=grid.dx)
     record = ps.to_dict(true)
@@ -490,9 +491,9 @@ def main(argv=None):
                    help="material of the database, first = reference; 'NbSe2:3x3' adds a tied CDW")
     p.add_argument("--stripe", action="append", help="stripe period range in Angstrom, e.g. 15-45")
     p.add_argument("--order", type=int, default=3)
-    p.add_argument("--coefficients", choices=["free", "exponential"], default="free",
-                   help="weights of the orders: 'exponential' = beta and gamma (the model of the paper), 'free' = "
-                        "independent s_n, c_n per order (default, as in earlier versions)")
+    p.add_argument("--coefficients", choices=["exponential", "free"], default="exponential",
+                   help="weights of the orders: 'exponential' = beta and gamma (the model of the paper, default), "
+                        "'free' = independent s_n, c_n per order (earlier versions)")
     p.add_argument("--rel", type=float, default=0.15, help="relative width of the lattice-constant priors")
     p.add_argument("--pixels", type=int, default=256)
     p.add_argument("--pixel-size", type=float, default=0.5, help="Angstrom per pixel of the training images")
@@ -591,6 +592,8 @@ def main(argv=None):
     p.add_argument("--noise", type=float, help="fixed white-noise level (clean-image std units)")
     p.add_argument("--strength", type=float, default=1.0)
     p.add_argument("--clean", action="store_true")
+    p.add_argument("--keep-registry", action="store_true",
+                   help="keep the registry and scan drift of --truth instead of drawing random ones")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", default="synthetic")
     p.set_defaults(func=cmd_synth)

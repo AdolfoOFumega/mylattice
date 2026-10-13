@@ -14,3 +14,5 @@ tutorials/tutorial_output/
 *_comparison/
 *_peaks/
 *_fit/
+examples/paper/ml/runs/
+examples/paper/data/measurements/_tmp_*/

@@ -8,11 +8,12 @@ their 68 % intervals in data/nibr2_hopg_estimates.json). This script
   2. rebuilds the reconstruction of Fig. 3(d,e) on the field of view of the measurement (256 px, 127.5 A),
      including the registry and the scan drift of the fit,
   3. lists every Fourier peak with its order and origin (output/nibr2/harmonics.csv),
-  4. optionally compares with the measured image (--image), identifying its Fourier peaks.
+  4. compares the model with an image and identifies its Fourier peaks: by default the synthetic stand-in of the
+     measurement (data/measurements/, not a measurement), or the measured image with --image.
 
 Run:      python nibr2_hopg.py                                 (a few seconds, no GPU, no PyTorch)
-          python nibr2_hopg.py --image scan.png --size 127.5   (with the measured image, if you have it)
-Output:   output/nibr2/reconstruction.png, harmonics.csv, system.yaml (and comparison/ with --image)
+          python nibr2_hopg.py --image scan.png --size 127.5   (with the measured image)
+Output:   output/nibr2/reconstruction.png, harmonics.csv, system.yaml, comparison/
 """
 import argparse
 import json
@@ -25,7 +26,10 @@ from mylattice import Heterostructure, analysis
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("--image", help="measured STM image (optional)")
+parser.add_argument("--image", default=os.path.join(HERE, "data", "measurements", "nibr2_hopg_synthetic.txt"),
+                    help="STM image to analyse (default: the synthetic stand-in of the measurement, see "
+                         "data/measurements/README.md)")
+parser.add_argument("--no-image", action="store_true", help="only the model, no comparison with an image")
 parser.add_argument("--size", type=float, help="width of the measured image in Angstrom")
 parser.add_argument("--channel", default=0, help="channel of a raw file")
 parser.add_argument("--out", default=os.path.join(HERE, "output", "nibr2"))
@@ -53,11 +57,12 @@ system.save(os.path.join(args.out, "system.yaml"))
 print("\nstrongest Fourier peaks:")
 print(table.to_text(12))
 
-if args.image:
+if not args.no_image:
     channel = int(args.channel) if str(args.channel).isdigit() else args.channel
     measured = analysis.load(args.image, size=args.size, channel=channel)
-    # the registry and scan drift of the fit belong to the paper image: compare with the undistorted model
-    result = analysis.compare(measured, system.copy(shifts=None, drift=None), out=os.path.join(args.out, "comparison"),
-                              kmax=3.3)
+    print(f"\nimage: {args.image}" + ("  (SYNTHETIC stand-in, not a measurement)" if "synthetic" in args.image else ""))
+    # the fit includes the registry and scan drift of the paper image (and of its synthetic stand-in); for an image
+    # of your own, start from your own system file (tutorial)
+    result = analysis.compare(measured, system, out=os.path.join(args.out, "comparison"), kmax=3.3)
     print(analysis.assignments_to_text(result["assignments"], 30))
 print(f"\nresults in {args.out}")

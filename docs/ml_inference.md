@@ -9,7 +9,53 @@ Requirements:
 - **PyTorch:** `pip install ".[ml]"`.
 - **For training,** a GPU with at least 16 GB: a few hours per system, about half an hour per image for
   step 2.
-- **For inference** with trained networks, a CPU is enough.
+- **For inference** with trained networks, a CPU is enough: about 20 s per image on a laptop, including the
+  reconstruction and the figures.
+
+## Computational cost
+
+| task | hardware | time |
+|---|---|---|
+| train the step-1 network of a system (once) | GPU | 2–5 h (10⁵ steps) |
+| step 1 on an image: estimate, registry, reconstruction | CPU | ~20 s |
+| train the step-2 network of an image | GPU | ~30 min |
+| step 2 on that image | CPU | ~20 s |
+| CPU alternative to step 2: `mylattice fit` from the step-1 estimate | CPU | ~1 min |
+
+With the trained networks of the paper (below), **no GPU is needed** for:
+- step 1 on new images of the same systems;
+- reproducing the step-2 results of the paper images.
+
+## Trained networks of the paper
+
+The networks used in the paper will be published with it (Zenodo; the DOI will be added here). They are packaged
+by `tools/package_networks.py` as a folder that unpacks into `examples/paper/ml/`:
+
+```
+examples/paper/ml/
+    nibr2_hopg.yaml   runs/nibr2_hopg/best.pt                 step 1, NiBr2 on HOPG
+    snte_nbse2.yaml   runs/snte_nbse2/best.pt                 step 1, SnTe on NbSe2
+    tase2_hopg.yaml   runs/tase2_hopg/best.pt                 step 1, TaSe2 on HOPG
+    fig1_bilayer.yaml runs/fig1_bilayer/best.pt               step 1, the system of Fig. 1 (tests of the ML section)
+    <system>_step2.yaml  runs/<system>_step2/best.pt          step 2 of the image of the paper
+    manifest.json                                             SHA-256 checksums, training steps, validation metrics
+```
+
+Each `best.pt` (about 70 MB) contains the weights and the configuration it was trained with. On a CPU:
+
+```bash
+cd examples/paper
+mylattice-ml infer ml/nibr2_hopg.yaml --image data/measurements/nibr2_hopg_synthetic.txt --no-refine --out step1
+mylattice-ml infer ml/nibr2_hopg_step2.yaml --image data/measurements/nibr2_hopg_synthetic.txt --no-refine --out step2
+mylattice fit step1/fit.json data/measurements/nibr2_hopg_synthetic.txt --out refined     # CPU alternative to step 2
+```
+
+What each network can be used for:
+- **A step-1 network** works for any image of its system with the same pixel size and field of view (256 px,
+  see `image` in its configuration), over the prior ranges of the configuration. For other fields of view,
+  resample your image (`mylattice-ml infer` does it when the image is larger), or train a new network.
+- **A step-2 network** belongs to one image: the image of the paper, or its synthetic stand-in in
+  `data/measurements/`, which shares its geometry.
 
 ## The protocol
 

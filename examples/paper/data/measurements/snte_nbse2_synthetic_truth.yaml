@@ -1,0 +1,16 @@
+# mylattice system file (see docs/system_file.md)
+name: parameters of snte_nbse2_synthetic.txt (synthetic; noise 0.3, artifacts 0.6,
+  seed 12)
+layers:
+- {name: SnTe, type: rectangular, a: 4.287398, b: 4.501869, angle: 87.54095, amplitude: 1.0}
+- {name: NbSe2, type: triangular, a: 3.353288, angle: 101.0996, amplitude: 0.09052269}
+- {name: CDW1Q, type: stripe, a: 8.82319, angle: 191.7168, amplitude: 0.01290209}
+model: {order: 5, beta: 3.984222, gamma: 0.6995374, z: 2.681066, work_function: 4.5}
+shifts:
+- [0.073884, 0.652699]
+- [0.270515, 0.359406]
+- [0.877173, 0.0]
+drift: [0.000295, -0.010019]
+_note: 'shifts and drift come from a fit to an image: the drift distorts the image
+  like a scan distortion and moves the Fourier peaks; remove both lines to get the
+  undistorted model'

@@ -8,11 +8,12 @@ the sqrt3 x sqrt3 R30 position of the CDW lattice for a_HOPG / a_TaSe2 ~ 0.70 an
 the two-step inference of the paper (fourth order, CDW as amplitude reference, TaSe2 and HOPG tied to the CDW at
 their known geometry) are in data/tase2_hopg_fit.json. This script prints them, finds the sqrt3 harmonics in the
 table of Fourier peaks, rebuilds the reconstruction of Fig. 5(d,e) on the 10 x 10 nm^2 field of view, and
-optionally compares with the measured map (--image).
+identifies the Fourier peaks of an image: by default the synthetic stand-in of the measured map
+(data/measurements/, not a measurement), or the measured map with --image.
 
 Run:      python tase2_hopg.py                                 (a few seconds, no GPU, no PyTorch)
-          python tase2_hopg.py --image map.png --size 104.4    (with the measured map, if you have it)
-Output:   output/tase2/reconstruction.png, harmonics.csv, system.yaml (and comparison/ with --image)
+          python tase2_hopg.py --image map.png --size 104.4    (with the measured map)
+Output:   output/tase2/reconstruction.png, harmonics.csv, system.yaml, comparison/
 """
 import argparse
 import json
@@ -27,7 +28,10 @@ from mylattice import Heterostructure, analysis
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-parser.add_argument("--image", help="measured STM image or dI/dV map (optional)")
+parser.add_argument("--image", default=os.path.join(HERE, "data", "measurements", "tase2_hopg_synthetic.txt"),
+                    help="STM image to analyse (default: the synthetic stand-in of the measurement, see "
+                         "data/measurements/README.md)")
+parser.add_argument("--no-image", action="store_true", help="only the model, no comparison with an image")
 parser.add_argument("--size", type=float, help="width of the measured image in Angstrom")
 parser.add_argument("--channel", default=0, help="channel of a raw file")
 parser.add_argument("--out", default=os.path.join(HERE, "output", "tase2"))
@@ -63,11 +67,12 @@ system.save(os.path.join(args.out, "system.yaml"))
 print("\nNote (paper): the model puts the sqrt3 ring at the measured positions but with a much lower intensity than "
       "measured.")
 
-if args.image:
+if not args.no_image:
     channel = int(args.channel) if str(args.channel).isdigit() else args.channel
     measured = analysis.load(args.image, size=args.size, channel=channel)
-    # the registry and scan drift of the fit belong to the paper image: compare with the undistorted model
-    result = analysis.compare(measured, system.copy(shifts=None, drift=None), out=os.path.join(args.out, "comparison"),
-                              kmax=1.35, min_amplitude=0.003)
+    print(f"\nimage: {args.image}" + ("  (SYNTHETIC stand-in, not a measurement)" if "synthetic" in args.image else ""))
+    # the fit includes the registry and scan drift of the paper image (and of its synthetic stand-in); for an image
+    # of your own, start from your own system file (tutorial)
+    result = analysis.compare(measured, system, out=os.path.join(args.out, "comparison"), kmax=1.35, min_amplitude=0.003)
     print(analysis.assignments_to_text(result["assignments"], 30))
 print(f"\nresults in {args.out}")

@@ -18,8 +18,9 @@ heterostructures*.
   peak labelled with its order and origin.
 - **Physics:** the model of the paper, with the exact Fourier spectrum of every order and the vacuum
   (tip–sample) decay of every harmonic.
-- **Automatic inference:** a gradient fit on a normal computer. With a GPU, the neural networks of the paper
-  also give calibrated uncertainties.
+- **Automatic inference:** a gradient fit on a normal computer, or the neural networks of the paper, which also
+  give calibrated uncertainties. Training them needs a GPU; once trained (the networks of the paper will be
+  published), they run on a CPU in seconds.
 
 <p align="center"><img src="docs/images/comparison_example.jpg" width="560" alt="measured image and its FFT with the harmonics of the model circled; simulation of the model"></p>
 

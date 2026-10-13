@@ -1,0 +1,16 @@
+# mylattice system file (see docs/system_file.md)
+name: parameters of nibr2_hopg_synthetic.txt (synthetic; noise 0.4, artifacts 1.0,
+  seed 11)
+layers:
+- {name: HOPG, type: honeycomb, a: 2.418472, angle: 11.18022, amplitude: 0.4284916}
+- {name: NiBr2, type: triangular, a: 3.360119, angle: 6.631453, amplitude: 1.0}
+- {name: stripe, type: stripe, a: 26.55751, angle: 64.503, amplitude: 0.06097984}
+model: {order: 3, beta: 5.467505, gamma: 1.002346, z: 4.189388, work_function: 4.5}
+shifts:
+- [0.011147, 0.187114]
+- [0.808452, 0.738819]
+- [0.224428, 0.0]
+drift: [0.01967, 0.009742]
+_note: 'shifts and drift come from a fit to an image: the drift distorts the image
+  like a scan distortion and moves the Fourier peaks; remove both lines to get the
+  undistorted model'

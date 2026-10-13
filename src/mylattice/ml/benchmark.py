@@ -82,12 +82,16 @@ def refine_convergence(config, truth, n=50, iterations=400, strength=0.6, seed=0
     return summary
 
 
-def synthetic_measurement(config, truth, seed=0, noise=None, strength=1.0, clean=False, drift_scale=1.0):
+def synthetic_measurement(config, truth, seed=0, noise=None, strength=1.0, clean=False, drift_scale=1.0,
+                          keep_registry=False):
     """
     A synthetic "measurement" of known parameters: random registry and drift, STM artifacts.
 
     noise : float, optional
         Fix the white-noise level (units of the clean-image std) instead of sampling it.
+    keep_registry : bool
+        Keep the registry (frac) and scan drift of `truth` instead of sampling them (e.g. to imitate the
+        measurement a fit came from).
     Returns (image (n, n) array, true parameters with the sampled registry/drift, grid).
     """
     import copy
@@ -96,8 +100,9 @@ def synthetic_measurement(config, truth, seed=0, noise=None, strength=1.0, clean
     g = torch.Generator().manual_seed(int(seed))
     true = {k: v.clone() for k, v in truth.items()}
     sample = ps.sample(1, g)
-    true["frac"] = sample["frac"]
-    true["drift"] = sample["drift"] * drift_scale
+    if not keep_registry:
+        true["frac"] = sample["frac"]
+        true["drift"] = sample["drift"] * drift_scale
     with torch.no_grad():
         if clean:
             image = gen.render_clean(true, out_dtype=torch.float64)[0]

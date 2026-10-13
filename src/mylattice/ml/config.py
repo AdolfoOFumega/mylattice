@@ -267,7 +267,9 @@ class SystemSpec:
                 raise ValueError(f"{lattice.name}: angle needs `relative_to: {reference}`")
 
         coefficients = spec.get("coefficients", {}) or {}
-        coefficient_model = coefficients.get("model", "free")
+        # default: the exponential law of the paper (beta, gamma); configs that list per-order s/c keep the free model
+        coefficient_model = coefficients.get("model") or ("free" if ("s" in coefficients or "c" in coefficients)
+                                                          else "exponential")
         if coefficient_model not in COEFFICIENT_MODELS:
             raise ValueError(f"coefficients.model must be one of {COEFFICIENT_MODELS}, not {coefficient_model!r}")
         beta = gamma = None

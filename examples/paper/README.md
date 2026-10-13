@@ -27,18 +27,25 @@ folder).
 | `<system>_estimates.json` | the network estimates with their 68 % intervals, and the agreement of each reconstruction with its measurement |
 | `fig1_truth.json` | the parameters of Fig. 1, the ground truth of the ML tests |
 
-The measured images are not part of the repository. If you have them, pass them to the scripts of the
-experimental systems:
+**Images.** The measured images are not part of the repository yet. In their place, `data/measurements/`
+holds **synthetic stand-ins** (see its README): images simulated from the inferred parameters, on the grid of
+each measurement and with realistic STM artifacts, as text matrices like those Gwyddion exports.
+- **By default** the scripts of the experimental systems identify every Fourier peak of these images
+  (`output/<system>/comparison/`).
+- **With `--image`** they analyse a measured image instead:
 
-```bash
-python nibr2_hopg.py --image scan.png --size 127.5
-```
+  ```bash
+  python nibr2_hopg.py --image scan.png --size 127.5
+  ```
 
-The script then also identifies every measured peak (`output/<system>/comparison/`). For this comparison it
-uses the model without the registry and scan drift of the paper fit, which belong to the paper image. For other
-images of your own, follow the [tutorial](../../tutorials/README.md) with your own system file.
+- **With `--no-image`** they show the model only.
+
+For images of your own system, follow the [tutorial](../../tutorials/README.md) with your own system file.
 
 ## Neural networks
+
+The trained networks of the paper will be published with it. They run on a CPU, in about 20 s per image; see
+[docs/ml_inference.md](../../docs/ml_inference.md#trained-networks-of-the-paper).
 
 `ml/` holds the configurations of the networks of the paper:
 

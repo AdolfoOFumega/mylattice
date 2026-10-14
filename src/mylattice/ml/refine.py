@@ -318,7 +318,26 @@ class Refiner:
         variables.u["frac"] = best_u.requires_grad_(True)  # never worse than the closed-form registry
         return before, best
 
+    def _finite_loss(self, variables, kind, smooth):
+        """The loss, or None if it is not finite or the simulation fails (e.g. parameters driven to extreme
+        values, which give a non-finite image)."""
+        try:
+            loss = self.loss(variables, kind, smooth)
+        except RuntimeError:
+            return None
+        return loss if bool(torch.isfinite(loss.detach())) else None
+
+    @staticmethod
+    def _restore(params, values):
+        with torch.no_grad():
+            for p, v in zip(params, values):
+                p.copy_(v)
+
     def fit(self, variables, iterations=600, lbfgs_steps=8, log=print):
+        """
+        Staged refinement (see STAGES), then a quasi-Newton polish. If a step gives a non-finite loss, the
+        parameters of the last finite step are restored and the refinement continues with the next stage.
+        """
         history = []
         for stage in STAGES:
             steps = max(1, int(stage["steps"] * iterations))
@@ -328,14 +347,22 @@ class Refiner:
             params = variables.parameters(stage["groups"])
             optimizer = torch.optim.Adam(params, lr=0.1)
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, steps, eta_min=0.01)
+            last_good, loss = [p.detach().clone() for p in params], None
             for it in range(steps):
                 optimizer.zero_grad()
-                loss = self.loss(variables, stage["loss"], stage["smooth"])
+                current = self._finite_loss(variables, stage["loss"], stage["smooth"])
+                if current is None:
+                    self._restore(params, last_good)
+                    log(f"  stage {stage['name']}: non-finite loss at step {it}; last finite parameters kept")
+                    break
+                loss = current
+                last_good = [p.detach().clone() for p in params]
                 loss.backward()
                 optimizer.step()
                 scheduler.step()
-            history.append((stage["name"], float(loss.detach())))
-            log(f"  stage {stage['name']:10s} loss {float(loss.detach()):.4f}")
+            if loss is not None:
+                history.append((stage["name"], float(loss.detach())))
+                log(f"  stage {stage['name']:10s} loss {float(loss.detach()):.4f}")
         if lbfgs_steps:
             # quasi-Newton polish of all variables: converges along the flat (amplitude) directions
             params = variables.parameters(list(STEP))
@@ -348,10 +375,22 @@ class Refiner:
                 loss.backward()
                 return loss
 
+            loss = None
             for _ in range(lbfgs_steps):
-                loss = optimizer.step(closure)
-            history.append(("lbfgs", float(loss.detach())))
-            log(f"  stage {'lbfgs':10s} loss {float(loss.detach()):.4f}")
+                before = [p.detach().clone() for p in params]
+                try:
+                    current = optimizer.step(closure)
+                except RuntimeError:
+                    current = None
+                if current is None or not bool(torch.isfinite(current.detach())) or \
+                        self._finite_loss(variables, "both", 0.5) is None:
+                    self._restore(params, before)
+                    log("  stage lbfgs: non-finite loss; last finite parameters kept")
+                    break
+                loss = current
+            if loss is not None:
+                history.append(("lbfgs", float(loss.detach())))
+                log(f"  stage {'lbfgs':10s} loss {float(loss.detach()):.4f}")
         return history
 
     def laplace(self, variables):

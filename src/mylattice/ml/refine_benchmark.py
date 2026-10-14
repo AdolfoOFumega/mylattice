@@ -109,42 +109,60 @@ def benchmark_refinement(checkpoint, images_config=None, split="test", n_recipe=
     rows = {k: np.full((n, S), np.nan) for k in ("err_net", "err_fit", "sd_net", "sd_fit")}
     rows.update({k: np.full((n, A), np.nan) for k in ("aerr_net", "aerr_fit", "asd_net", "asd_fit")})
     rows.update({k: np.full(n, np.nan) for k in ("corr_init", "corr_fit", "fftcorr_fit", "seconds", "n_candidates")})
+    rows["failed"] = np.zeros(n, dtype=bool)
     rows["true_scalar"] = pspace._scalar_values({k: v.to(torch.float64) for k, v in truth.items()}).numpy()
     rows["true_angle"] = pspace._angle_values({k: v.to(torch.float64) for k, v in truth.items()}).numpy()
-    quiet = lambda m: None  # noqa: E731
     for i in range(n):
-        t0 = time.time()
-        truth_i = {k: v[i:i + 1].to(torch.float64) for k, v in truth.items()}
-        init = {k: v[i:i + 1].clone() for k, v in decoded["params"].items()}
-        prior = {k: tuple(x[i:i + 1] for x in v) for k, v in decoded["scalar"].items()}
-        rows["err_net"][i], rows["aerr_net"][i] = (x[0] for x in _errors(pspace, init, truth_i))
-        rows["sd_net"][i] = [float(prior[name][1][0]) for name in pspace.scalar_names]
-        rows["asd_net"][i] = [float(decoded["angle"][name][1][i]) for name in pspace.angle_names]
-        refiner = Refiner(gen, images[i].numpy())
+        try:
+            _benchmark_one(i, start, images, truth, decoded, pspace, gen, rows, iterations, prior_weight, twins, log)
+        except Exception as err:                      # a failing image is recorded, the bundle continues
+            rows["failed"][i] = True
+            log(f"  image {start + i}: FAILED ({type(err).__name__}: {str(err).splitlines()[0][:120]})")
+    if rows["failed"].any():
+        log(f"{int(rows['failed'].sum())} of {n} images failed")
+    return _finish(rows, start, n, pspace, info, checkpoint, config, images_config, split, n_recipe, iterations,
+                   prior_weight, twins, out, log)
 
-        def start_vars(params):
-            v = FitVariables(pspace, params)
-            v.set_prior(prior, weight=prior_weight)
-            return v
 
-        variables = start_vars(init)
-        refiner.register(variables)
-        rows["corr_init"][i] = image_metrics(refiner, variables)["real_space_corr"]
-        candidates = None
-        if twins:
-            variables, candidates = screen_twins(refiner, pspace, init, start_vars, "network", iterations, log=quiet)
-        refiner.fit(variables, iterations=iterations, log=quiet)
-        with torch.no_grad():
-            final = {k: v.detach() for k, v in variables.physical().items()}
-        laplace = refiner.laplace(variables)
-        rows["err_fit"][i], rows["aerr_fit"][i] = (x[0] for x in _errors(pspace, final, truth_i))
-        rows["sd_fit"][i], rows["asd_fit"][i] = _transformed(pspace, laplace, final)
-        m = image_metrics(refiner, variables)
-        rows["corr_fit"][i], rows["fftcorr_fit"][i] = m["real_space_corr"], m["log_fft_corr"]
-        rows["n_candidates"][i] = len(candidates) if candidates else 1
-        rows["seconds"][i] = time.time() - t0
-        log(f"  image {start + i}: real-space corr {rows['corr_init'][i]:.3f} -> {rows['corr_fit'][i]:.3f}, "
-            f"{rows['seconds'][i]:.0f} s")
+def _benchmark_one(i, start, images, truth, decoded, pspace, gen, rows, iterations, prior_weight, twins, log):
+    """Network estimate + refinement of image i of the bundle; fills row i of `rows`."""
+    t0 = time.time()
+    quiet = lambda m: None  # noqa: E731
+    truth_i = {k: v[i:i + 1].to(torch.float64) for k, v in truth.items()}
+    init = {k: v[i:i + 1].clone() for k, v in decoded["params"].items()}
+    prior = {k: tuple(x[i:i + 1] for x in v) for k, v in decoded["scalar"].items()}
+    rows["err_net"][i], rows["aerr_net"][i] = (x[0] for x in _errors(pspace, init, truth_i))
+    rows["sd_net"][i] = [float(prior[name][1][0]) for name in pspace.scalar_names]
+    rows["asd_net"][i] = [float(decoded["angle"][name][1][i]) for name in pspace.angle_names]
+    refiner = Refiner(gen, images[i].numpy())
+
+    def start_vars(params):
+        v = FitVariables(pspace, params)
+        v.set_prior(prior, weight=prior_weight)
+        return v
+
+    variables = start_vars(init)
+    refiner.register(variables)
+    rows["corr_init"][i] = image_metrics(refiner, variables)["real_space_corr"]
+    candidates = None
+    if twins:
+        variables, candidates = screen_twins(refiner, pspace, init, start_vars, "network", iterations, log=quiet)
+    refiner.fit(variables, iterations=iterations, log=quiet)
+    with torch.no_grad():
+        final = {k: v.detach() for k, v in variables.physical().items()}
+    laplace = refiner.laplace(variables)
+    rows["err_fit"][i], rows["aerr_fit"][i] = (x[0] for x in _errors(pspace, final, truth_i))
+    rows["sd_fit"][i], rows["asd_fit"][i] = _transformed(pspace, laplace, final)
+    m = image_metrics(refiner, variables)
+    rows["corr_fit"][i], rows["fftcorr_fit"][i] = m["real_space_corr"], m["log_fft_corr"]
+    rows["n_candidates"][i] = len(candidates) if candidates else 1
+    rows["seconds"][i] = time.time() - t0
+    log(f"  image {start + i}: real-space corr {rows['corr_init'][i]:.3f} -> {rows['corr_fit'][i]:.3f}, "
+        f"{rows['seconds'][i]:.0f} s")
+
+
+def _finish(rows, start, n, pspace, info, checkpoint, config, images_config, split, n_recipe, iterations,
+            prior_weight, twins, out, log):
     result = dict(rows, index=np.arange(start, start + n), scalar_names=np.array(pspace.scalar_names),
                   angle_names=np.array(pspace.angle_names), angle_periods=pspace.angle_periods().numpy(),
                   scalar_log=np.array([p.is_log for _, p, _, _ in pspace.scalars]),
@@ -181,7 +199,9 @@ def calibrate_refinement(bundles, out=None, log=print):
                                                             "aerr_fit", "asd_fit", "corr_init", "corr_fit",
                                                             "seconds")}
     n = cat["err_fit"].shape[0]
-    report = {"n": int(n), "bundles": [os.path.abspath(b) for b in bundles], "scale": {}, "median_error": {},
+    failed = int(sum(d["failed"].sum() for d in data if "failed" in d.files))
+    report = {"n": int(n), "failed": failed, "bundles": [os.path.abspath(b) for b in bundles], "scale": {},
+              "median_error": {},
               "coverage68_crossvalidated": {}, "unconstrained_fraction": {}}
 
     def entry(name, err_net, err_fit, sd, log_scale):
@@ -205,7 +225,7 @@ def calibrate_refinement(bundles, out=None, log=print):
                                  "refined": float(np.nanmedian(cat["corr_fit"]))}
     report["seconds_per_image"] = {"median": float(np.nanmedian(cat["seconds"])),
                                    "max": float(np.nanmax(cat["seconds"]))}
-    lines = [f"{n} images; median real-space corr network {report['real_space_corr']['network']:.3f} -> refined "
+    lines = [f"{n} images ({failed} failed); median real-space corr network {report['real_space_corr']['network']:.3f} -> refined "
              f"{report['real_space_corr']['refined']:.3f}; {report['seconds_per_image']['median']:.0f} s per image",
              f"  {'parameter':14s} {'network':>10s} {'refined':>10s} {'scale':>8s} {'cover68':>8s}"]
     for name, e in report["median_error"].items():

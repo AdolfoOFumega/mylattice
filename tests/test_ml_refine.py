@@ -165,3 +165,27 @@ def test_gradients_finite_with_two_commensurate_superstructures(tmp_path):
     for key, u in variables.u.items():
         if u.grad is not None:
             assert torch.isfinite(u.grad).all(), key
+
+
+def test_refinement_survives_a_non_finite_loss(synthetic):
+    """A failing simulation in the middle of a stage restores the last finite parameters and goes on."""
+    gen, truth, image = synthetic
+    refiner = Refiner(gen, image)
+    variables = FitVariables(gen.pspace, perturbed(truth))
+    refiner.register(variables)
+    calls = {"n": 0}
+    original = refiner.loss
+
+    def flaky(v, kind, smooth):
+        calls["n"] += 1
+        if calls["n"] in (5, 40):
+            raise RuntimeError("simulated failure")
+        if calls["n"] == 20:
+            return original(v, kind, smooth) * float("nan")
+        return original(v, kind, smooth)
+
+    refiner.loss = flaky
+    refiner.fit(variables, iterations=60, lbfgs_steps=1, log=lambda m: None)
+    refiner.loss = original
+    assert all(bool(torch.isfinite(t).all()) for t in variables.physical().values())
+    assert image_metrics(refiner, variables)["real_space_corr"] > 0.5

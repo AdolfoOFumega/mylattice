@@ -106,8 +106,9 @@ def reference_init(pspace, config):
     return params
 
 
-# candidate solutions count as equally good when their unexplained real-space variance, 1 - r^2, is within this
-# fraction of the best one (about the scatter of a short refinement on noisy images; strict on clean ones)
+# candidate solutions count as equally good when their misfit (the larger of the unexplained real-space variance
+# 1 - r^2 and of 1 - r_fft for the log power spectra, each relative to the best candidate) is within this fraction
+# of the best (about the scatter of a short refinement on noisy images; strict on clean ones)
 SCREEN_TOLERANCE = 0.05
 
 
@@ -117,10 +118,13 @@ def screen_twins(refiner, pspace, init, start, source, iterations, log=print):
 
     Equally good fits are possible (moire partner ambiguity). The source is refined first and the twins are built
     from its refined parameters, so that they differ from it only in the ambiguous lattice and keep the harmonics
-    actually seen in the image; every twin is refined briefly, the candidates whose unexplained variance 1 - r^2
-    (r: real-space correlation) is within SCREEN_TOLERANCE of the best one are kept, and among them the most
-    plausible under the priors is chosen, then the source (the network estimate), then the one closest to the
-    centres of the priors. `start(params)` builds the FitVariables (with the network prior, if any).
+    actually seen in the image; every twin is refined briefly. The misfit of a candidate is the larger of its
+    unexplained real-space variance 1 - r^2 and of 1 - r_fft (correlation of the log power spectra), each relative
+    to the best value among the candidates: the real space is sensitive to the registry of the moire pattern, the
+    power spectrum to the positions of weak Bragg peaks, which distinguish twins that give the same moire harmonics.
+    The candidates within SCREEN_TOLERANCE of the smallest misfit are kept, and among them the most plausible under
+    the priors is chosen, then the source (the network estimate), then the one closest to the centres of the priors.
+    `start(params)` builds the FitVariables (with the network prior, if any).
     Returns (variables of the chosen candidate, report of the candidates or None if there were no twins).
     """
     def screen(label, params, iters):
@@ -142,12 +146,15 @@ def screen_twins(refiner, pspace, init, start, source, iterations, log=print):
     screened += [screen(label, params, min(iterations, 300)) for label, params in pspace.moire_twins(refined_source)]
     if len(screened) == 1:
         return screened[0]["variables"], None
-    best = max(c["real_space_corr"] for c in screened)
-    limit = (1 + SCREEN_TOLERANCE) * (1 - best ** 2)
-    equivalent = [c for c in screened if 1 - c["real_space_corr"] ** 2 <= limit]
+    real = min(1 - c["real_space_corr"] ** 2 for c in screened)
+    fft = min(1 - c["log_fft_corr"] for c in screened)
+    for c in screened:
+        c["misfit"] = max((1 - c["real_space_corr"] ** 2) / max(real, 1e-12), (1 - c["log_fft_corr"]) / max(fft, 1e-12))
+    best = min(c["misfit"] for c in screened)
+    equivalent = [c for c in screened if c["misfit"] <= (1 + SCREEN_TOLERANCE) * best]
     chosen = min(equivalent, key=lambda c: (round(c["prior_violation"], 3), c is not screened[0],
                                             c["lattice_offcentre"], -c["real_space_corr"]))
-    log(f"  chosen: {chosen['label']} ({len(equivalent)} candidate(s) with an unexplained variance within "
+    log(f"  chosen: {chosen['label']} ({len(equivalent)} candidate(s) with a misfit within "
         f"{100 * SCREEN_TOLERANCE:.0f} % of the best)")
     return chosen["variables"], [{k: v for k, v in c.items() if k != "variables"} | {"chosen": c is chosen}
                                  for c in screened]

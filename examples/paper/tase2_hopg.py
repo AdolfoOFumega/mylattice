@@ -5,7 +5,7 @@ star-of-David charge density wave.
 The model has three primary lattices: HOPG, TaSe2 and its sqrt13 x sqrt13 R13.9 CDW. The sqrt3 ring of the measured
 FFT (|q_CDW| / sqrt3, rotated by 30 deg) is the third-order harmonic g1(HOPG) - g1(TaSe2) - q_CDW, which lands on
 the sqrt3 x sqrt3 R30 position of the CDW lattice for a_HOPG / a_TaSe2 ~ 0.70 and a small twist. The parameters of
-the two-step inference of the paper (fourth order, CDW as amplitude reference, TaSe2 and HOPG tied to the CDW at
+the inference of the paper (network + refinement) (fourth order, CDW as amplitude reference, TaSe2 and HOPG tied to the CDW at
 their known geometry) are in data/tase2_hopg_fit.json. This script prints them, finds the sqrt3 harmonics in the
 table of Fourier peaks, rebuilds the reconstruction of Fig. 5(d,e) on the 10 x 10 nm^2 field of view, and
 identifies the Fourier peaks of an image: by default the synthetic stand-in of the measured map
@@ -42,9 +42,10 @@ system = Heterostructure.from_fit(os.path.join(HERE, "data", "tase2_hopg_fit.jso
 system.name = "1T-TaSe2 on HOPG (paper, Fig. 5)"
 estimates = json.load(open(os.path.join(HERE, "data", "tase2_hopg_estimates.json")))
 print(system.summary())
-print("\nnetwork estimates (median and 68 % interval):")
+print("\nparameters of the paper (68 % intervals, calibrated on synthetic test images):")
 for key, e in estimates["estimates"].items():
-    print(f"  {key:10s} {e['value']:9.4f}  ({e['low68']:.4f} - {e['high68']:.4f})")
+    interval = "not constrained by the fit" if e["low68"] is None else f"{e['low68']:.4f} - {e['high68']:.4f}"
+    print(f"  {key:10s} {e['value']:9.4f}  ({interval})")
 
 # the sqrt3 ring: harmonics at |q_CDW| / sqrt3
 cdw = system.layer("CDW")

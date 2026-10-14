@@ -1,7 +1,7 @@
 """
 Figure 4 of the paper: relaxed bilayer SnTe on 2H-NbSe2 with a unidirectional 3x1 CDW of the substrate.
 
-The two-step inference of the paper used a fifth-order model with SnTe (rectangular), NbSe2 (triangular) and the
+The inference of the paper (network + refinement) used a fifth-order model with SnTe (rectangular), NbSe2 (triangular) and the
 3x1 CDW as a stripe whose wavevector is one third of a NbSe2 reciprocal vector (data/snte_nbse2_fit.json; network
 estimates in data/snte_nbse2_estimates.json). This script prints the parameters, rebuilds the reconstructions of
 Fig. 4(d-g) with and without the CDW on the field of view of the measurement (25 x 25 nm^2), and lists the Fourier
@@ -38,9 +38,10 @@ system = Heterostructure.from_fit(os.path.join(HERE, "data", "snte_nbse2_fit.jso
 system.name = "SnTe on NbSe2 with a 3x1 CDW (paper, Fig. 4)"
 estimates = json.load(open(os.path.join(HERE, "data", "snte_nbse2_estimates.json")))
 print(system.summary())
-print("\nnetwork estimates (median and 68 % interval):")
+print("\nparameters of the paper (68 % intervals, calibrated on synthetic test images):")
 for key, e in estimates["estimates"].items():
-    print(f"  {key:10s} {e['value']:9.4f}  ({e['low68']:.4f} - {e['high68']:.4f})")
+    interval = "not constrained by the fit" if e["low68"] is None else f"{e['low68']:.4f} - {e['high68']:.4f}"
+    print(f"  {key:10s} {e['value']:9.4f}  ({interval})")
 nbse2, cdw = system.layer("NbSe2"), system.layer("CDW1Q")
 print(f"\nCDW period {cdw.a:.3f} A = {cdw.a / (nbse2.a * 3 ** 0.5 / 2):.3f} NbSe2 row spacings (3x1); "
       f"CDW amplitude {cdw.amplitude / nbse2.amplitude:.0%} of that of NbSe2")

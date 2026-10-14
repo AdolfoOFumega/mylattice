@@ -22,6 +22,15 @@ User-friendly interface for experimental users:
 - **Plots** in the style of the paper (`mylattice.plotting`).
 - **Documentation:** a step-by-step tutorial with a sample image, `examples/paper/` reproducing the calculations of
   the manuscript, documentation pages in `docs/`, license, citation file and a test workflow.
+- **Inference protocol of the paper: network + refinement.** `mylattice-ml infer` estimates all parameters with the
+  network and refines them against the image on a CPU (minutes, no retraining per image):
+  - `benchmark-refine` / `calibrate-refine`: errors of the protocol on synthetic test images and calibration of
+    the refinement uncertainties (`refine_calibration.json` next to the network; `infer` then reports calibrated
+    68 % intervals);
+  - screening of moiré twins by the larger of the real-space and log-spectrum misfits;
+  - no network prior on parameters whose network interval reaches beyond the training range;
+  - a non-finite step restores the last finite parameters; `infer --init FIT` refines model hypotheses with the
+    network prior. The second network trained per image (step 2) remains available as an option.
 - **Neural-network inference:** `mylattice-ml` command (same as `python -m mylattice.ml`), with the exponential
   coefficient law (beta, gamma).
 

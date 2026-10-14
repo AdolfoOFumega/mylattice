@@ -1,80 +1,80 @@
 {
- "note": "Two-step network estimates of the paper (median and 68 % interval) and the agreement of the reconstruction with the measured image.",
+ "note": "Inference of the paper (network + refinement, mylattice-ml infer): refined parameters with their 68 % intervals (Laplace standard deviations calibrated on 256 synthetic test images of the network, mylattice-ml calibrate-refine), and the agreement of the reconstruction with the measured image.",
  "estimates": {
   "a.HOPG": {
-   "value": 2.4184717027581266,
-   "low68": 2.4171502969647984,
-   "high68": 2.4197938309365186
+   "value": 2.418315439038967,
+   "low68": 2.417991995194406,
+   "high68": 2.418638926149147
   },
   "A.HOPG": {
-   "value": 0.42849162943160324,
-   "low68": 0.35075147573142157,
-   "high68": 0.5234620213930076
+   "value": 0.45494302632474815,
+   "low68": 0.4386005366796517,
+   "high68": 0.4718944458398852
   },
   "a.NiBr2": {
-   "value": 3.360118736354301,
-   "low68": 3.3591736335247644,
-   "high68": 3.3610641050883294
+   "value": 3.3595279287935407,
+   "low68": 3.359189749125476,
+   "high68": 3.3598661425071628
   },
   "a.stripe": {
-   "value": 26.5575088716393,
-   "low68": 26.4927261392139,
-   "high68": 26.622450017449502
+   "value": 26.5606219684044,
+   "low68": 26.457829672190623,
+   "high68": 26.663813626784002
   },
   "A.stripe": {
-   "value": 0.060979839866720835,
-   "low68": 0.051897193854739815,
-   "high68": 0.07165206042891466
+   "value": 0.048060632245261074,
+   "low68": 0.044981387360942815,
+   "high68": 0.0513506698510558
   },
   "beta": {
-   "value": 5.467504916357837,
-   "low68": 4.484207420734103,
-   "high68": 6.6664199947966
+   "value": 5.990166865327074,
+   "low68": 5.284927183227934,
+   "high68": 6.789516265869586
   },
   "gamma": {
-   "value": 1.0023462381337718,
-   "low68": 0.7775581658172945,
-   "high68": 1.2921193876793537
+   "value": 1.1137141606183198,
+   "low68": 1.0447760194493692,
+   "high68": 1.1872010923599474
   },
   "z": {
-   "value": 4.189387832092138,
-   "low68": 4.0398669352446435,
-   "high68": 4.338908728939633
+   "value": 4.069451344328138,
+   "low68": 3.912543865175421,
+   "high68": 4.226358823480856
   }
  },
  "angles": {
   "theta.NiBr2": {
-   "value": 6.631452830000259,
-   "std": 0.026678922151940364
+   "value": 6.621594170405534,
+   "std": 0.010978116695527649
   },
   "dtheta.HOPG": {
-   "value": 4.548769413019527,
-   "std": 0.05964804334226547
+   "value": 4.555001350434737,
+   "std": 0.008935082652441542
   },
   "dtheta.stripe": {
-   "value": 57.87155009100295,
-   "std": 0.12592303252118206
+   "value": -2.209012918381603,
+   "std": 0.17040646779470298
   },
   "theta.stripe": {
-   "value": 64.50154619206408,
-   "std": 0.1271297883988265
+   "value": 64.41258125202393,
+   "std": 0.19648237493923926
   }
  },
  "derived": {
-  "twist.HOPG": 4.548769413019528,
-  "ratio.HOPG": 0.7197578099225586,
-  "twist.stripe": 57.87155009100297,
-  "ratio.stripe": 7.903741193519239,
-  "moire.HOPG-NiBr2": 7.266910852588848,
-  "moire_angle.HOPG-NiBr2": 52.60329903890191,
-  "a_cal.HOPG": 2.461,
-  "a_cal.NiBr2": 3.419205691237707,
-  "a_cal.stripe": 27.024516870950887,
-  "c2_minus_2s2": 0.012828068531343106
+  "twist.HOPG": 4.555001350434736,
+  "ratio.HOPG": 0.7198378731464876,
+  "twist.stripe": 57.79098708161837,
+  "ratio.stripe": 7.906057794835103,
+  "moire.HOPG-NiBr2": 7.26783850829586,
+  "moire_angle.HOPG-NiBr2": 52.61901902016248,
+  "a_cal.HOPG": 2.4609999999999994,
+  "a_cal.NiBr2": 3.4188253936163537,
+  "a_cal.stripe": 27.029431152380763,
+  "c2_minus_2s2": 0.68116679705434
  },
  "metrics": {
-  "real_space_corr": 0.8925912357043974,
-  "log_fft_corr": 0.9784638498602665
+  "real_space_corr": 0.9045887211603032,
+  "log_fft_corr": 0.9781198904478121
  },
  "image": {
   "pixels": 256,

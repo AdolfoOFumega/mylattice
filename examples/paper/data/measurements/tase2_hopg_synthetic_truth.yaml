@@ -2,15 +2,15 @@
 name: parameters of tase2_hopg_synthetic.txt (synthetic; noise 0.3, artifacts 0.6,
   seed 13)
 layers:
-- {name: HOPG, type: honeycomb, a: 2.451783, angle: 29.83262, amplitude: 0.1491707}
-- {name: TaSe2, type: triangular, a: 3.475242, angle: 28.88262, amplitude: 0.2001967}
-- {name: CDW, type: triangular, a: 12.53016, angle: 42.78051, amplitude: 1.0}
-model: {order: 4, beta: 0.601219, gamma: 6.474763, z: 5.523305, work_function: 4.5}
+- {name: HOPG, type: honeycomb, a: 2.44563, angle: 29.78554, amplitude: 0.4235448}
+- {name: TaSe2, type: triangular, a: 3.466521, angle: 28.83554, amplitude: 0.2279344}
+- {name: CDW, type: triangular, a: 12.49872, angle: 42.73343, amplitude: 1.0}
+model: {order: 4, beta: 1.072767, gamma: 10.85939, z: 6.502627, work_function: 4.5}
 shifts:
-- [0.630922, 0.499948]
-- [0.779184, 0.226817]
-- [0.683466, 0.862398]
-drift: [-0.022958, -0.018584]
+- [0.471639, 0.570788]
+- [0.535895, 0.247091]
+- [0.703852, 0.871888]
+drift: [-0.015191, -0.013861]
 _note: 'shifts and drift come from a fit to an image: the drift distorts the image
   like a scan distortion and moves the Fourier peaks; remove both lines to get the
   undistorted model'

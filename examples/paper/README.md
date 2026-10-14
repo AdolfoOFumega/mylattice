@@ -15,7 +15,8 @@ folder).
 | `si_vacuum_decay.py` | SI S3, Fig. S3 | vacuum decay of the harmonics for several tip–sample distances | 5 s | – |
 | `si_stm_artifacts.py` | SI S4, Figs. S4–S5 | the STM artifacts of the training images | 10 s | PyTorch |
 | `ml/fig1_worked_example.py` | Fig. 2 | synthetic measurement of the Fig. 1 system with artifacts, analysed on a CPU | 1 min | PyTorch |
-| `ml/run_two_step.sh` | Figs. 2–5 | two-step neural-network inference of an image (training included) | hours | PyTorch, GPU |
+| `mylattice-ml infer ml/<system>.yaml --image <scan>` | Figs. 2–5 | inference of an image: network estimate + refinement, with calibrated 68 % intervals | 1–3 min | PyTorch (CPU) |
+| `ml/run_two_step.sh` | SI | optional: a second network trained for an image (step 2 of earlier versions) | ~30 min | PyTorch, GPU |
 
 ## Data
 
@@ -23,8 +24,8 @@ folder).
 
 | file | content |
 |---|---|
-| `<system>_fit.json` | parameters inferred by the two-step networks: geometry, amplitudes, β, γ, z, registry, scan drift. They can also be used directly as system files (`mylattice simulate data/nibr2_hopg_fit.json`) |
-| `<system>_estimates.json` | the network estimates with their 68 % intervals, and the agreement of each reconstruction with its measurement |
+| `<system>_fit.json` | parameters inferred for the image of the paper (network + refinement): geometry, amplitudes, β, γ, z, registry, scan drift. They can also be used directly as system files (`mylattice simulate data/nibr2_hopg_fit.json`) |
+| `<system>_estimates.json` | the inferred parameters with their calibrated 68 % intervals, and the agreement of each reconstruction with its measurement |
 | `fig1_truth.json` | the parameters of Fig. 1, the ground truth of the ML tests |
 
 **Images.** The measured images are not part of the repository yet. In their place, `data/measurements/`
@@ -56,10 +57,10 @@ The trained networks of the paper will be published with it. They run on a CPU, 
 | `snte_nbse2.yaml` | SnTe on NbSe₂ |
 | `tase2_hopg.yaml` | TaSe₂ on HOPG |
 
-With a GPU, the full protocol for one image runs with:
+On a CPU, the protocol of the paper (network estimate + refinement) for one image runs with:
 
 ```bash
-bash ml/run_two_step.sh ml/nibr2_hopg.yaml scan.png
+mylattice-ml infer ml/nibr2_hopg.yaml --image scan.png --out result
 ```
 
 The size of the image comes from the `experiment` section of the configuration. `nibr2_hopg.yaml` reads it from

@@ -1,9 +1,9 @@
 """
 Figure 3 of the paper: multiferroic NiBr2 on HOPG.
 
-The two-step machine-learning inference of the paper (third order; HOPG, NiBr2 and the stripe of the multiferroic
-order as primary lattices) gave the parameters stored in data/nibr2_hopg_fit.json (with the network estimates and
-their 68 % intervals in data/nibr2_hopg_estimates.json). This script
+The machine-learning inference of the paper (network + refinement) (third order; HOPG, NiBr2 and the stripe of the multiferroic
+order as primary lattices) gave the parameters stored in data/nibr2_hopg_fit.json (with their 68 % intervals in
+data/nibr2_hopg_estimates.json). This script
   1. prints the parameters, the twist angle, the moire period and the stripe period,
   2. rebuilds the reconstruction of Fig. 3(d,e) on the field of view of the measurement (256 px, 127.5 A),
      including the registry and the scan drift of the fit,
@@ -40,9 +40,10 @@ system = Heterostructure.from_fit(os.path.join(HERE, "data", "nibr2_hopg_fit.jso
 system.name = "NiBr2 on HOPG (paper, Fig. 3)"
 estimates = json.load(open(os.path.join(HERE, "data", "nibr2_hopg_estimates.json")))
 print(system.summary())
-print("\nnetwork estimates (median and 68 % interval):")
+print("\nparameters of the paper (68 % intervals, calibrated on synthetic test images):")
 for key, e in estimates["estimates"].items():
-    print(f"  {key:10s} {e['value']:9.4f}  ({e['low68']:.4f} - {e['high68']:.4f})")
+    interval = "not constrained by the fit" if e["low68"] is None else f"{e['low68']:.4f} - {e['high68']:.4f}"
+    print(f"  {key:10s} {e['value']:9.4f}  ({interval})")
 stripe = system.layer("stripe")
 print(f"\nstripe period {stripe.a:.1f} A; reconstruction vs measurement: real-space correlation "
       f"{estimates['metrics']['real_space_corr']:.2f}, log-FFT correlation {estimates['metrics']['log_fft_corr']:.2f}")

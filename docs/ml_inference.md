@@ -1,30 +1,27 @@
-# Neural-network inference (two-step protocol)
+# Neural-network inference (network + refinement)
 
 `mylattice fit` refines a model that you start close to the answer. The neural networks of the paper need no
 starting point. They are trained once per system, on synthetic STM images generated on the fly, and then
-estimate all parameters of a new image with calibrated uncertainties. This is the method of the paper
-(Section "Machine-learning inference of the model parameters", Fig. 2).
+estimate all parameters of a new image within seconds. The estimate is then refined against the image (gradient
+fit with the same forward model, the network posterior as a prior). This is the method of the paper (Section
+"Machine-learning inference of the model parameters", Fig. 2).
 
 Requirements:
 - **PyTorch:** `pip install ".[ml]"`.
-- **For training,** a GPU with at least 16 GB: a few hours per system, about half an hour per image for
-  step 2.
-- **For inference** with trained networks, a CPU is enough: about 20 s per image on a laptop, including the
-  reconstruction and the figures.
+- **For training,** a GPU with at least 16 GB: a few hours per system.
+- **For inference** with a trained network, a CPU is enough: 1–5 min per image on a laptop (network estimate,
+  registry, refinement, reconstruction and figures).
 
 ## Computational cost
 
 | task | hardware | time |
 |---|---|---|
-| train the step-1 network of a system (once) | GPU | 2–5 h (10⁵ steps) |
-| step 1 on an image: estimate, registry, reconstruction | CPU | ~20 s |
-| train the step-2 network of an image | GPU | ~30 min |
-| step 2 on that image | CPU | ~20 s |
-| CPU alternative to step 2: `mylattice fit` from the step-1 estimate | CPU | ~1 min |
+| train the network of a system (once) | GPU | 2–5 h (10⁵ steps) |
+| calibrate the uncertainties of the refinement (once per network, optional) | CPU cluster | ~250 images × 1–3 min |
+| an image: network estimate + refinement (`mylattice-ml infer`) | CPU | 1–5 min |
+| optional, an image: a second network trained for it (step 2) | GPU | ~30 min |
 
-With the trained networks of the paper (below), **no GPU is needed** for:
-- step 1 on new images of the same systems;
-- reproducing the step-2 results of the paper images.
+With the trained networks of the paper (below), **no GPU is needed** to analyse new images of the same systems.
 
 ## Trained networks of the paper
 
@@ -33,11 +30,12 @@ by `tools/package_networks.py` as a folder that unpacks into `examples/paper/ml/
 
 ```
 examples/paper/ml/
-    nibr2_hopg.yaml   runs/nibr2_hopg/best.pt                 step 1, NiBr2 on HOPG
-    snte_nbse2.yaml   runs/snte_nbse2/best.pt                 step 1, SnTe on NbSe2
-    tase2_hopg.yaml   runs/tase2_hopg/best.pt                 step 1, TaSe2 on HOPG
-    fig1_bilayer.yaml runs/fig1_bilayer/best.pt               step 1, the system of Fig. 1 (tests of the ML section)
-    <system>_step2.yaml  runs/<system>_step2/best.pt          step 2 of the image of the paper
+    nibr2_hopg.yaml   runs/nibr2_hopg/best.pt                 NiBr2 on HOPG
+    snte_nbse2.yaml   runs/snte_nbse2/best.pt                 SnTe on NbSe2
+    tase2_hopg.yaml   runs/tase2_hopg/best.pt                 TaSe2 on HOPG
+    fig1_bilayer.yaml runs/fig1_bilayer/best.pt               the system of Fig. 1 (tests of the ML section)
+                      runs/<system>/refine_calibration.json   calibration of the refinement uncertainties
+    <system>_step2.yaml  runs/<system>_step2/best.pt          optional step-2 networks of the paper images
     manifest.json                                             SHA-256 checksums, training steps, validation metrics
 ```
 
@@ -45,13 +43,11 @@ Each `best.pt` (about 70 MB) contains the weights and the configuration it was t
 
 ```bash
 cd examples/paper
-mylattice-ml infer ml/nibr2_hopg.yaml --image data/measurements/nibr2_hopg_synthetic.txt --no-refine --out step1
-mylattice-ml infer ml/nibr2_hopg_step2.yaml --image data/measurements/nibr2_hopg_synthetic.txt --no-refine --out step2
-mylattice fit step1/fit.json data/measurements/nibr2_hopg_synthetic.txt --out refined     # CPU alternative to step 2
+mylattice-ml infer ml/nibr2_hopg.yaml --image data/measurements/nibr2_hopg_synthetic.txt --out result
 ```
 
 What each network can be used for:
-- **A step-1 network** works for any image of its system with the same pixel size and field of view (256 px,
+- **A network of a system** works for any image of that system with the same pixel size and field of view (256 px,
   see `image` in its configuration), over the prior ranges of the configuration. For other fields of view,
   resample your image (`mylattice-ml infer` does it when the image is larger), or train a new network.
 - **A step-2 network** belongs to one image: the image of the paper, or its synthetic stand-in in
@@ -81,38 +77,72 @@ What each network can be used for:
    - **Lattice-constant priors.** Make them wide enough for the scanner calibration (±5–15 %).
    - **Artifacts.** If your images have large defects, widen the adsorbate and vacancy ranges in `artifacts`.
 
-2. **Step 1: geometry.** Train the network over the wide priors, then apply it to the image:
+2. **Network (once per system).** Train it over the wide priors:
 
    ```bash
    mylattice-ml train my_system_ml.yaml                                   # GPU; checkpoints in runs/<name>/
-   mylattice-ml infer my_system_ml.yaml --image scan.sxm --no-refine --out step1
    ```
 
-3. **Step 2: amplitudes.** Train a second network for this image, with the geometry pinned to ±3σ of the
-   step-1 estimate. It refines the geometry by an order of magnitude and determines the amplitudes, β, γ and
-   z:
+3. **Inference of an image: network estimate + refinement.**
 
    ```bash
+   mylattice-ml infer my_system_ml.yaml --image scan.sxm --out result
+   ```
+
+   The network estimates all parameters with their uncertainties (seconds). Its geometry (about 0.1 % in the
+   lattice constants, a few tenths of a degree in measured images) is not precise enough to place a moiré
+   pattern across the image, so the estimate is refined against the image: registry from the Fourier phases,
+   then a gradient fit of all parameters to the logarithmic power spectrum and the real-space image, with the
+   network posterior as a Gaussian prior on the amplitudes, β, γ and z. Alternative geometries that give the same
+   moiré harmonics (moiré twins of a lattice seen through its cross terms) are refined briefly and the one that
+   explains the image best is kept (`--no-twins` to skip). `--no-refine` stops after the network estimate.
+
+4. **Uncertainties (once per network).** The refinement gives Laplace standard deviations, which are lower bounds
+   (they treat the residual as white noise and the model as exact). Calibrate them on synthetic test images of the
+   system, with the same steps as `infer`, in bundles (each bundle is one job on a cluster):
+
+   ```bash
+   mylattice-ml benchmark-refine my_system_ml.yaml --start 0 --count 32 --out bench/bench_000.npz
+   mylattice-ml benchmark-refine my_system_ml.yaml --start 32 --count 32 --out bench/bench_032.npz   # ... up to ~256
+   mylattice-ml calibrate-refine bench/bench_*.npz --out runs/my_system/refine_calibration.json
+   ```
+
+   `calibrate-refine` prints the median errors of the network and of the refinement and the scale factor of every
+   standard deviation (68 % of the errors within the scaled interval, checked on the other half of the images).
+   With `refine_calibration.json` next to `best.pt`, `infer` reports calibrated 68 % intervals (`refined` in
+   `report.json`). `slurm/benchmark_refine.sh` runs the bundles as a Slurm array.
+
+5. **Model hypotheses.** To compare alternative models of the same image (e.g. a CDW along each of three
+   directions), write each starting point as a fit file and refine it with the prior of the network:
+
+   ```bash
+   mylattice-ml infer my_system_ml.yaml --image scan.sxm --init hypothesis_1.json --no-twins --out hyp1
+   ```
+
+6. **Optional: a second network for the image (step 2).** A network trained for the image at hand, with the
+   geometry pinned to ±3σ of the network estimate, gives network posteriors (calibrated on its own test set) for
+   the amplitudes, β, γ and z, at the cost of ~30 min of GPU training per image. On the images of the paper it
+   gives the same results as the refinement within the uncertainties (Supplementary Section S6 of the paper).
+
+   ```bash
+   mylattice-ml infer my_system_ml.yaml --image scan.sxm --no-refine --out step1
    mylattice-ml condition my_system_ml.yaml --fit step1/fit.json --widths network --name my_system_step2 \
        --out step2_config.yaml
    mylattice-ml train step2_config.yaml                                   # GPU, ~30 min
    mylattice-ml infer step2_config.yaml --image scan.sxm --no-refine --out step2
    ```
 
-   `examples/paper/ml/run_two_step.sh CONFIG IMAGE` runs items 2 and 3 (steps 1 and 2 of the protocol) in one
-   go.
+   `examples/paper/ml/run_two_step.sh CONFIG IMAGE` runs these steps in one go. Lattices known from other
+   measurements (for example the substrate) can be pinned with `condition --override known.json`.
 
-4. **Result.** `step2/` contains the following files:
+7. **Result.** The output folder contains the following files:
 
    | file | content |
    |---|---|
    | `fit.json` | the parameters; a system file for `mylattice simulate/compare` |
-   | `report.json` | network estimates with 68 % intervals, metrics, derived twist angles and moiré periods |
+   | `report.json` | network estimates with 68 % intervals, refined parameters (with calibrated 68 % intervals if available), Laplace standard deviations, candidates (moiré twins), metrics, derived twist angles and moiré periods |
    | `comparison.png` | measurement, reconstruction and residual, in real space and FFT |
    | `reconstruct_main.py` | a script that rebuilds the reconstruction with the low-level interface |
-
-   Lattices known from other measurements (for example the substrate) can be pinned in step 2 with
-   `condition --override known.json`.
 
    **Where things go.**
    - The trained networks are written to `<output>` (default `runs/<name>/`). This path is relative to the folder
@@ -123,14 +153,12 @@ What each network can be used for:
      overrides the size stored in raw files.
    - **Superstructures** in these configs are written `tie: {to: NbSe2, superstructure: 3x3}` (or `scale`,
      `angle`). In system files they are written `superstructure_of` + `kind`.
-   - **Uncertainties.** Only the networks give calibrated ones: their 68 % intervals, in `report.json` under
-     `network`. The Laplace uncertainties of a refinement (`mylattice fit`, `mylattice-ml refine`) are lower
-     bounds, because they ignore model errors and correlated noise.
 
 ## Testing a network on synthetic data
 
 ```bash
-mylattice-ml evaluate my_system_ml.yaml --split test --n 4096        # errors, coverage, calibration on test images
+mylattice-ml evaluate my_system_ml.yaml --split test --n 4096        # network: errors, coverage, calibration
+mylattice-ml benchmark-refine my_system_ml.yaml --count 32 --out bench.npz   # network + refinement on test images
 mylattice-ml synth my_system_ml.yaml --truth truth.json --noise 0.2 --out synthetic   # a measurement of known parameters
 mylattice-ml infer my_system_ml.yaml --image synthetic/measurement.npz --truth synthetic/truth.json --out test
 ```
@@ -141,7 +169,8 @@ test of the paper on a CPU, using `mylattice fit` instead of the trained network
 ## On a computing cluster
 
 The commands are the same inside batch jobs. `slurm/` contains the Slurm scripts used for the paper on the
-Triton cluster of Aalto University (`train.sh`, `two_step.sh`, `env.sh`). Adapt the paths in `env.sh` (code
+Triton cluster of Aalto University (`train.sh`, `benchmark_refine.sh`, `two_step.sh`,
+`env.sh`). Adapt the paths in `env.sh` (code
 folder, conda environment, `MYLATTICE_ML_ROOT` for runs and data) and the partitions to your cluster.
 
 ## Configuration reference (main keys)

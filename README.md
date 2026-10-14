@@ -73,7 +73,7 @@ the repository, and needs no programming.
 | [Image formats](docs/image_formats.md) | Nanonis, Createc, text matrices, screenshots; sizes and channels |
 | [The model](docs/model.md) | equations, meaning of β, γ and z, conventions, what can be determined |
 | [Python interface](docs/python_api.md) | `Layer`, `Heterostructure`, `Simulation`, `analysis`, `fitting`, plotting |
-| [Neural networks](docs/ml_inference.md) | the two-step inference of the paper: configuration, training, inference |
+| [Neural networks](docs/ml_inference.md) | the inference of the paper (network + refinement): configuration, training, inference, uncertainties |
 | [FAQ](docs/faq.md) | common problems |
 | [Low-level interface](docs/low_level_api.md) | `Lattice2D`, `MultiLattice`, `get_density` (original interface) |
 

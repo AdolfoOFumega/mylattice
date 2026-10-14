@@ -8,6 +8,8 @@ Package trained networks for publication (e.g. a Zenodo record).
 Every entry NAME=CONFIG:CHECKPOINT becomes
     <out>/NAME.yaml            the configuration, with name NAME and output runs/NAME
     <out>/runs/NAME/best.pt    the network (EMA weights, configuration, fingerprint, calibration of the uncertainties)
+    <out>/runs/NAME/refine_calibration.json   calibration of the refinement uncertainties, if it is next to the
+                               checkpoint (mylattice-ml calibrate-refine)
 and <out>/manifest.json lists every network with its SHA-256 checksum, size, training steps, fingerprint and
 validation metrics. Unpacking the folder (or the zip archive written next to it) into examples/paper/ml/ makes
 `mylattice-ml infer <NAME>.yaml --image ...` use the network directly.
@@ -65,6 +67,14 @@ def main():
             "validation": {k: (float(v) if isinstance(v, (int, float)) else v)
                            for k, v in (ckpt.get("val_metrics") or {}).items()
                            if isinstance(v, (int, float, str))}})
+        calibration = os.path.join(os.path.dirname(checkpoint), "refine_calibration.json")
+        if os.path.exists(calibration):                    # uncertainties of the refinement (calibrate-refine)
+            cal = json.load(open(calibration))
+            cal.pop("bundles", None)                       # local paths of the benchmark
+            with open(os.path.join(os.path.dirname(dest), "refine_calibration.json"), "w") as f:
+                json.dump(cal, f, indent=1)
+            manifest["networks"][-1]["refine_calibration"] = {"file": f"runs/{name}/refine_calibration.json",
+                                                              "n_images": cal.get("n")}
         print(f"{name}: {os.path.getsize(dest) / 1e6:.1f} MB, {ckpt.get('step')} steps")
     with open(os.path.join(args.out, "manifest.json"), "w") as f:
         json.dump(manifest, f, indent=1)

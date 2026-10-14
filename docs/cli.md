@@ -13,7 +13,7 @@ prints its options with `--help`.
 | `mylattice search SYSTEM IMAGE --layer L` | orientation (and lattice constant) of one layer that best explains the measured peaks | no |
 | `mylattice compare SYSTEM IMAGE` | label every measured peak with the harmonic of the model that produces it | no |
 | `mylattice fit SYSTEM IMAGE` | refine all parameters against the image (gradient fit on the CPU) | yes |
-| `mylattice-ml ...` | neural-network inference (train, infer, two-step protocol): [ml_inference.md](ml_inference.md) | yes |
+| `mylattice-ml ...` | neural-network inference (train, infer = network + refinement, benchmark and calibration): [ml_inference.md](ml_inference.md) | yes |
 
 ## Options for measured images
 

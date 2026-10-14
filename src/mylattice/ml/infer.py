@@ -106,7 +106,9 @@ def reference_init(pspace, config):
     return params
 
 
-SCREEN_TOLERANCE = 0.02         # real-space correlation within which candidate solutions count as equally good
+# candidate solutions count as equally good when their unexplained real-space variance, 1 - r^2, is within this
+# fraction of the best one (about the scatter of a short refinement on noisy images; strict on clean ones)
+SCREEN_TOLERANCE = 0.05
 
 
 def screen_twins(refiner, pspace, init, start, source, iterations, log=print):
@@ -115,9 +117,10 @@ def screen_twins(refiner, pspace, init, start, source, iterations, log=print):
 
     Equally good fits are possible (moire partner ambiguity). The source is refined first and the twins are built
     from its refined parameters, so that they differ from it only in the ambiguous lattice and keep the harmonics
-    actually seen in the image; every twin is refined briefly, the candidates within SCREEN_TOLERANCE of the best
-    real-space correlation (about the scatter of a short refinement) are kept and the most plausible under the
-    priors is chosen. `start(params)` builds the FitVariables (with the network prior, if any).
+    actually seen in the image; every twin is refined briefly, the candidates whose unexplained variance 1 - r^2
+    (r: real-space correlation) is within SCREEN_TOLERANCE of the best one are kept, and among them the most
+    plausible under the priors is chosen, then the source (the network estimate), then the one closest to the
+    centres of the priors. `start(params)` builds the FitVariables (with the network prior, if any).
     Returns (variables of the chosen candidate, report of the candidates or None if there were no twins).
     """
     def screen(label, params, iters):
@@ -140,10 +143,12 @@ def screen_twins(refiner, pspace, init, start, source, iterations, log=print):
     if len(screened) == 1:
         return screened[0]["variables"], None
     best = max(c["real_space_corr"] for c in screened)
-    equivalent = [c for c in screened if c["real_space_corr"] >= best - SCREEN_TOLERANCE]
-    chosen = min(equivalent, key=lambda c: (round(c["prior_violation"], 3), c["lattice_offcentre"],
-                                            -c["real_space_corr"]))
-    log(f"  chosen: {chosen['label']} ({len(equivalent)} candidate(s) fit within {SCREEN_TOLERANCE})")
+    limit = (1 + SCREEN_TOLERANCE) * (1 - best ** 2)
+    equivalent = [c for c in screened if 1 - c["real_space_corr"] ** 2 <= limit]
+    chosen = min(equivalent, key=lambda c: (round(c["prior_violation"], 3), c is not screened[0],
+                                            c["lattice_offcentre"], -c["real_space_corr"]))
+    log(f"  chosen: {chosen['label']} ({len(equivalent)} candidate(s) with an unexplained variance within "
+        f"{100 * SCREEN_TOLERANCE:.0f} % of the best)")
     return chosen["variables"], [{k: v for k, v in c.items() if k != "variables"} | {"chosen": c is chosen}
                                  for c in screened]
 

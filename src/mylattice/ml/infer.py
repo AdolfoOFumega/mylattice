@@ -109,6 +109,83 @@ def reference_init(pspace, config):
 SCREEN_TOLERANCE = 0.02         # real-space correlation within which candidate solutions count as equally good
 
 
+def screen_twins(refiner, pspace, init, start, source, iterations, log=print):
+    """
+    Refine the initial parameters and their moire twins briefly and choose among them.
+
+    Equally good fits are possible (moire partner ambiguity). The source is refined first and the twins are built
+    from its refined parameters, so that they differ from it only in the ambiguous lattice and keep the harmonics
+    actually seen in the image; every twin is refined briefly, the candidates within SCREEN_TOLERANCE of the best
+    real-space correlation (about the scatter of a short refinement) are kept and the most plausible under the
+    priors is chosen. `start(params)` builds the FitVariables (with the network prior, if any).
+    Returns (variables of the chosen candidate, report of the candidates or None if there were no twins).
+    """
+    def screen(label, params, iters):
+        v = start(params)
+        refiner.register(v)
+        refiner.fit(v, iterations=iters, lbfgs_steps=2, log=lambda m: None)
+        m = image_metrics(refiner, v)
+        phys = {k: x.detach() for k, x in v.physical().items()}
+        log(f"  candidate {label}: real-space corr {m['real_space_corr']:.3f}, "
+            f"prior violation {pspace.prior_violation(phys):.3f}")
+        return {"label": label, "variables": v, "real_space_corr": m["real_space_corr"],
+                "log_fft_corr": m["log_fft_corr"], "prior_violation": pspace.prior_violation(phys),
+                "lattice_offcentre": pspace.lattice_offcentre(phys),
+                "lattices": {lat.name: {"a": float(phys["a"][0, l]), "angle": float(phys["alpha"][0, l])}
+                             for l, lat in enumerate(pspace.system.lattices)}}
+
+    screened = [screen(source, init, iterations)]
+    refined_source = {k: x.detach().clone() for k, x in screened[0]["variables"].physical().items()}
+    screened += [screen(label, params, min(iterations, 300)) for label, params in pspace.moire_twins(refined_source)]
+    if len(screened) == 1:
+        return screened[0]["variables"], None
+    best = max(c["real_space_corr"] for c in screened)
+    equivalent = [c for c in screened if c["real_space_corr"] >= best - SCREEN_TOLERANCE]
+    chosen = min(equivalent, key=lambda c: (round(c["prior_violation"], 3), c["lattice_offcentre"],
+                                            -c["real_space_corr"]))
+    log(f"  chosen: {chosen['label']} ({len(equivalent)} candidate(s) fit within {SCREEN_TOLERANCE})")
+    return chosen["variables"], [{k: v for k, v in c.items() if k != "variables"} | {"chosen": c is chosen}
+                                 for c in screened]
+
+
+CALIBRATION_FILE = "refine_calibration.json"
+
+
+def calibrated_intervals(pspace, final, laplace, calibration):
+    """
+    68 % intervals of the refined parameters: the Laplace standard deviations scaled by the factors measured on
+    synthetic test images (`mylattice-ml calibrate-refine`), in the names of the network outputs.
+    Returns {name: {"value", "low68", "high68"}} for scalars and {name: {"value", "std"}} (degrees) for angles.
+    """
+    scale = calibration.get("scale", {})
+    sd = {k: v.get("std") for k, v in laplace.items() if isinstance(v, dict)}
+    names = [lat.name for lat in pspace.system.lattices]
+    ref = names[pspace.ref]
+    scalar_values = pspace._scalar_values(final)[0]
+    out = {"scalar": {}, "angle": {}}
+    for j, (name, prior, _, _) in enumerate(pspace.scalars):
+        s, f = sd.get(name), scale.get(name)
+        if s is None or f is None:
+            continue
+        t = float(scalar_values[j])
+        if prior.is_log:                                   # Laplace std of a log variable: relative
+            value, half = math.exp(t), f * s
+            out["scalar"][name] = {"value": value, "low68": value * math.exp(-half), "high68": value * math.exp(half)}
+        else:
+            half = f * s * (abs(t) if laplace[name].get("unit") == "relative" else 1.0)
+            out["scalar"][name] = {"value": t, "low68": t - half, "high68": t + half}
+    angle_values = pspace._angle_values(final)[0]
+    for j, (name, period, kind, l) in enumerate(pspace.angles):
+        f = scale.get(name)
+        s_l, s_ref = sd.get(f"alpha.{names[l]}"), sd.get(f"alpha.{ref}")
+        if f is None or s_l is None or (kind == "relative" and s_ref is None):
+            continue
+        s = math.hypot(s_l, s_ref) if kind == "relative" else s_l
+        value = float(angle_values[j])
+        out["angle"][name] = {"value": value if value <= period / 2 else value - period, "std": f * s}
+    return out
+
+
 def run_inference(args, use_network=True, log=print):
     config = load_config(args.config)
     gen = SyntheticGenerator(config, "cpu")
@@ -133,12 +210,16 @@ def run_inference(args, use_network=True, log=print):
                                         f"{args.config}` (or give --checkpoint)")
         decoded = network_estimate(checkpoints, image, log=log)
         init = decoded["params"]
+        if getattr(args, "init", "reference") not in (None, "reference"):
+            # start from a given fit (e.g. an alternative model hypothesis), with the prior of the network
+            with open(args.init) as f:
+                init = pspace.from_dict(json.load(f))
         report["network"] = {
             "scalar": {k: {"value": float(v[0][0]), "low68": float(v[2][0]), "high68": float(v[3][0])}
                        for k, v in decoded["scalar"].items()},
             "angle": {k: {"value": float(v[0][0]), "std": float(v[1][0])} for k, v in decoded["angle"].items()},
             "aux": {k: float(v[0]) for k, v in decoded["aux"].items()}}
-        source = "network"
+        source = "network" if getattr(args, "init", "reference") in (None, "reference") else args.init
         if truth is not None:
             report["truth_comparison_network"] = compare_with_truth(pspace, init, truth)
             log("network estimate vs truth:\n" + format_comparison(report["truth_comparison_network"]))
@@ -171,41 +252,9 @@ def run_inference(args, use_network=True, log=print):
         f"peaks {before['peaks']}")
 
     if not getattr(args, "no_twins", False) and not args.no_refine:
-        # equally good fits are possible (moire partner ambiguity). The source is refined first and the twins
-        # are built from its refined parameters, so that they differ from it only in the ambiguous lattice and
-        # keep the harmonics actually seen in the image; every twin is refined briefly, the candidates within
-        # SCREEN_TOLERANCE of the best real-space correlation (about the scatter of a short refinement) are kept
-        # and the most plausible under the priors is chosen
-        def screen(label, params, iterations):
-            v = start(params)
-            refiner.register(v)
-            refiner.fit(v, iterations=iterations, lbfgs_steps=2, log=lambda m: None)
-            m = image_metrics(refiner, v)
-            phys = {k: x.detach() for k, x in v.physical().items()}
-            log(f"  candidate {label}: real-space corr {m['real_space_corr']:.3f}, "
-                f"prior violation {pspace.prior_violation(phys):.3f}")
-            return {"label": label, "variables": v, "real_space_corr": m["real_space_corr"],
-                    "log_fft_corr": m["log_fft_corr"], "prior_violation": pspace.prior_violation(phys),
-                    "lattice_offcentre": pspace.lattice_offcentre(phys),
-                    "lattices": {lat.name: {"a": float(phys["a"][0, l]), "angle": float(phys["alpha"][0, l])}
-                                 for l, lat in enumerate(pspace.system.lattices)}}
-
-        screened = [screen(source, init, args.iterations)]
-        refined_source = {k: x.detach().clone() for k, x in screened[0]["variables"].physical().items()}
-        screened += [screen(label, params, min(args.iterations, 300))
-                     for label, params in pspace.moire_twins(refined_source)]
-        variables = screened[0]["variables"]
-    else:
-        screened = []
-    if len(screened) > 1:
-        best = max(c["real_space_corr"] for c in screened)
-        equivalent = [c for c in screened if c["real_space_corr"] >= best - SCREEN_TOLERANCE]
-        chosen = min(equivalent, key=lambda c: (round(c["prior_violation"], 3), c["lattice_offcentre"],
-                                                -c["real_space_corr"]))
-        variables = chosen["variables"]
-        report["candidates"] = [{k: v for k, v in c.items() if k != "variables"} | {"chosen": c is chosen}
-                                for c in screened]
-        log(f"  chosen: {chosen['label']} ({len(equivalent)} candidate(s) fit within {SCREEN_TOLERANCE})")
+        variables, candidates = screen_twins(refiner, pspace, init, start, source, args.iterations, log=log)
+        if candidates:
+            report["candidates"] = candidates
     if not args.no_refine:
         refiner.fit(variables, iterations=args.iterations, log=log)
     elif not getattr(args, "no_registry_polish", False):
@@ -224,6 +273,20 @@ def run_inference(args, use_network=True, log=print):
     report["fit"] = fit
     report["derived"] = derived
     report["laplace_std"] = uncertainties
+    if uncertainties and use_network:
+        path = os.path.join(os.path.dirname(os.path.abspath(checkpoints[0])), CALIBRATION_FILE)
+        if os.path.exists(path):
+            with open(path) as f:
+                calibration = json.load(f)
+            report["refined"] = calibrated_intervals(pspace, final, uncertainties, calibration)
+            report["refined"]["calibration"] = {"file": path, "n_images": calibration.get("n")}
+            log("refined parameters (68 % intervals calibrated on synthetic images):\n" + "\n".join(
+                f"  {k:14s} {v['value']:10.5g}  [{v['low68']:.5g}, {v['high68']:.5g}]"
+                for k, v in report["refined"]["scalar"].items()) + "\n" + "\n".join(
+                f"  {k:14s} {v['value']:10.5g}  +- {v['std']:.3g} deg" for k, v in report["refined"]["angle"].items()))
+        else:
+            log(f"  (no {CALIBRATION_FILE} next to the network: the Laplace uncertainties in report.json are lower "
+                f"bounds; see `mylattice-ml calibrate-refine`)")
     report["metrics"] = after
     with open(os.path.join(args.out, "fit.json"), "w") as f:
         json.dump(fit, f, indent=1)

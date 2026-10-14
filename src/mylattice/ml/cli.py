@@ -295,6 +295,24 @@ def cmd_evaluate(args):
              log=lambda m: print(m, flush=True))
 
 
+def cmd_benchmark_refine(args):
+    from .refine_benchmark import benchmark_refinement
+    from .train import run_dir
+    config = _config(args.config)
+    checkpoint = args.checkpoint or os.path.join(run_dir(config), "best.pt")
+    if not os.path.exists(checkpoint):
+        raise FileNotFoundError(f"no trained network at {checkpoint}: train it first (or give --checkpoint)")
+    benchmark_refinement(checkpoint, images_config=args.images_from, split=args.split, n_recipe=args.n_recipe,
+                         start=args.start, count=args.count, iterations=args.iterations,
+                         prior_weight=args.prior_weight, twins=not args.no_twins, out=args.out,
+                         log=lambda m: print(m, flush=True))
+
+
+def cmd_calibrate_refine(args):
+    from .refine_benchmark import calibrate_refinement
+    calibrate_refinement(args.bundles, out=args.out, log=lambda m: print(m, flush=True))
+
+
 def cmd_smoke(args):
     """GPU self-test: parity with the CPU float64 engine, timings, a short training run."""
     import yaml
@@ -561,6 +579,29 @@ def main(argv=None):
     p.add_argument("--out")
     p.set_defaults(func=cmd_evaluate)
 
+    p = sub.add_parser("benchmark-refine",
+                       help="network + refinement (as `infer`) on synthetic test images: errors and uncertainties")
+    p.add_argument("config")
+    p.add_argument("--checkpoint", help="best.pt of the network (default: runs/<name>/best.pt of the config)")
+    p.add_argument("--images-from", help="config whose test images are used (default: CONFIG), e.g. a step-2 "
+                                         "config to compare with its network on the same images")
+    p.add_argument("--split", default="test")
+    p.add_argument("--n-recipe", type=int, default=8192, help="size of the recipe the images are taken from")
+    p.add_argument("--start", type=int, default=0, help="first image (bundles: 0, 32, 64, ...)")
+    p.add_argument("--count", type=int, default=32)
+    p.add_argument("--iterations", type=int, default=600)
+    p.add_argument("--prior-weight", type=float, default=100.0)
+    p.add_argument("--no-twins", action="store_true")
+    p.add_argument("--out", required=True, help="output .npz")
+    p.set_defaults(func=cmd_benchmark_refine)
+
+    p = sub.add_parser("calibrate-refine",
+                       help="combine benchmark-refine bundles: median errors and calibration of the uncertainties")
+    p.add_argument("bundles", nargs="+")
+    p.add_argument("--out", help="refine_calibration.json (put it next to best.pt: `infer` then reports "
+                                 "calibrated 68 %% intervals)")
+    p.set_defaults(func=cmd_calibrate_refine)
+
     p = sub.add_parser("smoke", help="self-test on a (GPU) node")
     p.add_argument("config")
     p.add_argument("--device")
@@ -616,7 +657,9 @@ def main(argv=None):
         p.add_argument("config")
         p.add_argument("--image")
         p.add_argument("--checkpoint", nargs="*", help="best.pt of one or more runs (ensemble)")
-        p.add_argument("--init", default="reference", help="reference (manual fit) or a fit.json")
+        p.add_argument("--init", default="reference",
+                       help="refine: reference (manual fit) or a fit.json; infer: a fit.json to start the refinement "
+                            "from instead of the network estimate (the network still gives the prior)")
         p.add_argument("--truth", help="true parameters (truth.json of `synth`): report the errors")
         p.add_argument("--no-refine", action="store_true")
         p.add_argument("--no-registry-polish", action="store_true",

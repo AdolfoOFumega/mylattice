@@ -247,6 +247,10 @@ def run_inference(args, use_network=True, log=print):
         return variables
 
     variables = start(init)
+    if variables.prior_skipped:
+        log("  no network prior on " + ", ".join(variables.prior_skipped) + " (network interval beyond the training "
+            "range)")
+        report["prior_skipped"] = list(variables.prior_skipped)
     score = refiner.register(variables)
     before = image_metrics(refiner, variables)
     report["initial"] = {"source": source, "params": pspace.to_dict(variables.physical()), "metrics": before,

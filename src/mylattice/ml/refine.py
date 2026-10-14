@@ -81,6 +81,7 @@ class FitVariables:
         self.u = {k: torch.zeros_like(v, requires_grad=True) for k, v in self.init.items()}
         self.prior = None
         self.prior_weight = 0.0
+        self.prior_skipped = []
 
     def set_prior(self, scalars, weight=100.0):
         """
@@ -91,11 +92,23 @@ class FitVariables:
         (z against the amplitudes, s_n against c_n). `weight` scales it against the per-pixel likelihood
         (> 1 accounts for correlated, non-white residuals and for STM artifacts that the forward model
         does not include, which bias the amplitudes of a pure likelihood fit). Geometry has no prior.
+
+        No prior is set on a parameter whose network 68 % interval reaches beyond the prior range of the training:
+        the network posterior is then truncated by the training range (the image lies outside it, e.g. a measured
+        image unlike the synthetic ones), and its estimate would bias the refinement. Those parameters are listed in
+        `prior_skipped`.
         """
         names = [lat.name for lat in self.pspace.system.lattices]
         sigma = {k: torch.full_like(v, float("inf")) for k, v in self.init.items()}
         dz_dzeta = 1.0 / (1.0 + math.exp(-float(self.init["zeta"][0])))
+        training = {name: prior.bounds() for name, prior, _, _ in self.pspace.scalars}
+        self.prior_skipped = []
         for name, (value, t_sd, low, high) in scalars.items():
+            lo_bound, hi_bound = training.get(name, (-math.inf, math.inf))
+            if low is not None and high is not None and (float(low.reshape(-1)[0]) < lo_bound
+                                                         or float(high.reshape(-1)[0]) > hi_bound):
+                self.prior_skipped.append(name)
+                continue
             sd = float(t_sd.reshape(-1)[0])
             if name.startswith("A."):
                 sigma["logA"][names.index(name[2:])] = sd / STEP["logA"]

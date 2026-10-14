@@ -57,3 +57,22 @@ def test_calibrated_intervals_scale_the_laplace_std(tmp_path):
     np.testing.assert_allclose(out["scalar"]["z"]["high68"] - out["scalar"]["z"]["value"], 0.3)
     twist = [n for n in ps.angle_names if n.startswith("dtheta.")][0]
     np.testing.assert_allclose(out["angle"][twist]["std"], 3.0 * np.hypot(0.01, 0.01))
+
+
+def test_no_prior_from_an_estimate_at_the_edge_of_the_training_range(tmp_path):
+    from mylattice.ml.refine import FitVariables
+    gen = SyntheticGenerator(small_config(tmp_path, pixels=32), "cpu")
+    ps = gen.pspace
+    params = ps.sample(1, torch.Generator().manual_seed(2))
+    t = lambda v: torch.tensor([v], dtype=torch.float64)  # noqa: E731
+    scalars = {}
+    for name, prior, _, _ in ps.scalars:
+        lo, hi = prior.bounds()
+        mid = (lo * hi) ** 0.5 if prior.is_log else 0.5 * (lo + hi)
+        scalars[name] = (t(mid), t(0.1), t(mid * 0.9 if prior.is_log else mid - 0.1), t(mid * 1.1 if prior.is_log else mid + 0.1))
+    name = [n for n in ps.scalar_names if n.startswith("A.")][0]
+    lo, hi = dict((n, p.bounds()) for n, p, _, _ in ps.scalars)[name]
+    scalars[name] = (t(lo * 1.05), t(0.1), t(lo * 0.95), t(lo * 1.15))       # interval beyond the lower bound
+    v = FitVariables(ps, params)
+    v.set_prior(scalars)
+    assert v.prior_skipped == [name]

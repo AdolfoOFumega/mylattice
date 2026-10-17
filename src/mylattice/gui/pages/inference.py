@@ -71,6 +71,7 @@ class DataTab:
         self.error = pn.pane.Alert("", alert_type="danger", visible=False, sizing_mode="stretch_width")
         self.real = MapView("scan (levelled)", "real", state.cmap_stm, width=420, height=420)
         self.fft = MapView("its Fourier power", "fft", state.cmap_fft, width=420, height=420)
+        self.match = pn.pane.Markdown("", sizing_mode="stretch_width")
         self.assign = pn.pane.DataFrame(None, index=False, sizing_mode="stretch_width",
                                         styles={"max-height": "260px", "overflow-y": "auto", "font-size": "0.85em"})
         for name in ("channel", "size", "origin", "colormap"):
@@ -88,11 +89,16 @@ class DataTab:
             pn.Row(self.channel, self.size, self.origin, self.colormap),
             self.meta,
             pn.Row(pn.pane.Bokeh(self.real.fig), pn.pane.Bokeh(self.fft.fig)),
+            pn.pane.Markdown("○ circles: the harmonics **predicted by the system of step 1** with its current "
+                             "parameters (nothing is fitted here) · × crosses: the peaks **detected** in the FFT of "
+                             "the scan", styles={"color": "#555"}),
             pn.Row(self.overlay, self.show_peaks, self.snr),
             pn.Row(self.cx, self.cy, pn.pane.Markdown("the dashed square: region analysed by the chosen network",
                                                       styles={"color": "#777"})),
-            pn.pane.Markdown("**Measured peaks** and their assignment to the harmonics of the system of step 1"),
-            self.assign, sizing_mode="stretch_width")
+            pn.pane.Markdown("**Detected peaks** (found in the FFT of the scan alone) and the nearest harmonic of the "
+                             "system of step 1. This checks your starting system; it does not infer anything: the "
+                             "network or the refinement (Results tab) determine the parameters."),
+            self.match, self.assign, sizing_mode="stretch_width")
         self._levelled = None
         self.peak_runner = LatestOnly(self._detect, self._show_peaks, lambda err: self._show_error(f"peaks: {err}"))
 
@@ -126,7 +132,8 @@ class DataTab:
         image = synthetic_image(self.state.system, size=self.state.size, pixels=self.state.pixels)
         scan = ScanFile(image.meta["path"], "npz", [image.data], [{"index": 0, "name": "synthetic", "unit": "",
                                                                     "direction": "", "label": "synthetic"}],
-                        meta=dict(image.meta), fixed_origin="lower", dx=image.dx)
+                        meta=dict(image.meta, synthetic_of=self.state.system.name or "the system"),
+                        fixed_origin="lower", dx=image.dx)
         self.set_scan(scan)
 
     def set_scan(self, scan):
@@ -184,6 +191,10 @@ class DataTab:
             bits.append(f"scan rotation {m['scan_rotation_deg']:g}° (angles here are in the image frame)")
         if m.get("unit"):
             bits.append(f"unit {m['unit']}")
+        source = os.path.basename(str(m.get("path", scan.name)))
+        if scan.meta.get("synthetic_of") or "synthetic" in source.lower():
+            bits.append("_a synthetic scan simulated from a model: when that model is your system of step 1 (as for "
+                        "the examples), its peaks coincide with the circles by construction_")
         self.meta.object = " · ".join(bits)
         self.update_overlays()
         self.update_box()
@@ -213,6 +224,7 @@ class DataTab:
         else:
             self.fft.set_marks([], [])
             self.assign.object = None
+            self.match.object = ""
 
     @staticmethod
     def _detect(args):
@@ -226,18 +238,29 @@ class DataTab:
         table = pd.DataFrame({
             "|k| (1/Å)": [round(r["q"], 4) for r in rows], "period (Å)": [round(r["period"], 3) for r in rows],
             "angle (°)": [round(r["angle"], 2) for r in rows], "S/N": [round(r["snr"], 1) for r in rows],
-            "assigned to": [r["label"] for r in rows], "order": [r.get("order", "") for r in rows],
-            "kind": [r.get("kind", "") for r in rows]})
-        return peaks.q_vectors, table
+            "nearest harmonic of the system": [r["label"] for r in rows],
+            "offset (1/Å)": ["" if not np.isfinite(r["distance"]) else round(r["distance"], 4) for r in rows],
+            "order": [r.get("order", "") for r in rows], "kind": [r.get("kind", "") for r in rows]})
+        matched = sum(1 for r in rows if r["label"] != "unassigned")
+        tol = 2.5 * peaks.resolution
+        text = (f"{matched} of {len(rows)} detected peaks lie within {tol:.3f} 1/Å (2.5 FFT pixels) of a harmonic of "
+                f"the system of step 1.")
+        if matched < len(rows):
+            text += (" Unassigned peaks: the system needs other parameters (run the network) or another lattice, or "
+                     "they are noise or artifacts.")
+        return peaks.q_vectors, (table, text)
 
     def _show_peaks(self, result):
-        q, table = result
+        q, found = result
         if q is None or not _w(self.show_peaks).value:
             self.fft.set_marks([], [])
             self.assign.object = None
+            self.match.object = "" if q is not None or not _w(self.show_peaks).value else "_no peak detected_"
             return
+        table, text = found
         self.fft.set_marks(np.r_[q[:, 0], -q[:, 0]], np.r_[q[:, 1], -q[:, 1]])
         self.assign.object = table
+        self.match.object = text
 
     def center(self):
         return (float(_w(self.cx).value) * 10.0, float(_w(self.cy).value) * 10.0)
@@ -316,10 +339,15 @@ class NetworkTab:
         self.overview = pn.pane.DataFrame(None, index=False, sizing_mode="stretch_width",
                                           styles={"font-size": "0.85em"})
         self.details = pn.pane.Markdown("", sizing_mode="stretch_width")
+        self.paper_hint = pn.pane.Alert(
+            "**The networks of the paper** (Fig. 1 bilayer, NiBr₂/HOPG, SnTe/NbSe₂, TaSe₂/HOPG) are not part of the "
+            "repository: they are distributed separately (Zenodo, with the paper). Unpack them and add their folder "
+            "(the one with manifest.json) as a new line above, then press *Search again*: it is remembered.",
+            alert_type="info", sizing_mode="stretch_width")
         self.chosen = pn.pane.Markdown("_no network chosen_")
         state.param.watch(lambda e: self.refresh_checks(), ["image", "version"])
         self.view = pn.Column(info("network"), pn.Row(self.folders, pn.Column(pn.Spacer(height=24), self.rescan)),
-                              self.overview, pn.Row(self.choice, pn.Column(pn.Spacer(height=18),
+                              self.paper_hint, self.overview, pn.Row(self.choice, pn.Column(pn.Spacer(height=18),
                                                                            pn.Row(self.use, self.verify, self.adopt))),
                               self.details, self.chosen, pn.layout.Divider(), self.refine_system,
                               sizing_mode="stretch_width")
@@ -337,8 +365,8 @@ class NetworkTab:
         from ...ml.networks import default_folders, scan
         folders = self.folder_list()
         _w(self.folders).value = "\n".join(folders)
-        defaults = [os.path.normpath(f) for f in default_folders()]
-        extra = [f for f in folders if f not in defaults]
+        defaults = [os.path.normpath(f) for f in default_folders(environment=False)]
+        extra = [f for f in folders if f not in defaults]               # remembered for the next sessions
         settings.save(network_folders=extra)
         try:
             self.infos = scan(folders)
@@ -366,17 +394,22 @@ class NetworkTab:
             else:
                 status = {"ok": "✓ fits", "warning": "⚠ usable", "error": "✗ does not fit"}[c.level]
             self._checks[i.name] = c
+            steps = "" if i.steps is None else f"{int(i.steps):,}".replace(",", " ")
             rows.append({"network": i.name, "lattices": ", ".join(f"{n} ({t})" for n, t, _ in i.lattices),
                          "order": i.order, "field of view (nm)": round(i.field_of_view / 10, 2),
-                         "pixel (Å)": round(i.pixel_size, 4), "calibrated": "yes" if i.calibration else "no",
-                         "fits your scan and system": status})
+                         "pixel (Å)": round(i.pixel_size, 4),
+                         "training steps": steps + (" (test only)" if i.short_training else ""),
+                         "calibrated": "yes" if i.calibration else "no", "fits your scan and system": status})
         self.overview.object = pd.DataFrame(rows) if rows else None
+        paper = any(i.source == "release" for i in self.infos)
+        self.paper_hint.visible = not paper
         if not self.infos:
             self.details.object = ("_No trained network found in these folders._ Add the folder of the paper networks "
                                    "(it contains manifest.json), train one in the next tab, or refine your system "
                                    "directly (button below).")
         else:
             usable = [i for i in self.infos if self._checks.get(i.name) is not None and self._checks[i.name].usable]
+            usable.sort(key=lambda i: i.short_training)             # a pilot network only if nothing else fits
             if usable and (_w(self.choice).value not in [u.name for u in usable]):
                 _w(self.choice).value = usable[0].name
             self.show_details()

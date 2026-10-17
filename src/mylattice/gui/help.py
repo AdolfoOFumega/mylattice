@@ -92,14 +92,16 @@ TOOLTIPS = {
                      "brighten monotonically, or the name of the colormap used).",
     "data_center": "Centre (x, y) in nm of the region that the network analyses, measured from the image centre "
                    "(default 0, 0). Use it to avoid defects or steps.",
-    "data_overlay": "Circle the Fourier peaks of the system of step 1 on the FFT of your scan (to check the starting "
-                    "geometry; the scan rotation of the instrument is not applied).",
+    "data_overlay": "Circle the Fourier peaks predicted by the system of step 1, with its current parameters, on the "
+                    "FFT of your scan: a check of the starting geometry, nothing is fitted (the scan rotation of the "
+                    "instrument is not applied).",
     "data_snr": "Signal-to-noise threshold of the automatic peak detection in the FFT of the scan.",
-    "data_peaks": "Mark the peaks detected in the FFT (x) and list them with their assignment to the harmonics of the "
-                  "system.",
+    "data_peaks": "Detect the peaks of the FFT of the scan alone (x: local maxima above the background) and list each "
+                  "with the nearest predicted harmonic of the system of step 1 and its offset.",
     # ------------------------------------------------------------------ inference: network
-    "net_folders": "Folders searched for trained networks (one per line): your networks folder, the paper networks "
-                   "and any folder you add.",
+    "net_folders": "Folders searched for trained networks (one per line): your networks folder (trained or "
+                   "downloaded here), examples/paper/ml of the code and the folders you add, e.g. the unpacked "
+                   "networks of the paper (remembered for the next sessions).",
     "net_add_folder": "Add a folder with networks (e.g. the unpacked paper networks).",
     "net_table": "Trained networks found, with whether they fit your scan (field of view, pixel size) and your system "
                  "(lattice types). Select one to use it.",
@@ -182,13 +184,23 @@ SnTe/NbSe2 beta 5.5, gamma 0.41, z 1.9 A; TaSe2/HOPG beta 1.1, gamma ~11, z 6.5 
 """,
     "data": """
 **Load your scan.** Raw files (Createc .dat, Nanonis .sxm) keep their scan size and channels; for rendered images
-give the width. The image is levelled (plane and scan lines) as for the network. The FFT shows the harmonics of
-your system of step 1 (check that the first-order circles sit on the strongest peaks).
+give the width. The image is levelled (plane and scan lines) as for the network.
+
+Nothing is inferred in this tab. The circles are the harmonics *predicted* by your system of step 1 with its
+current parameters; the crosses are the peaks *detected* in the FFT of the scan, each listed with the nearest
+predicted harmonic. Use it to check your starting system: the first-order circles should sit near the strongest
+peaks. The network and the refinement (Results) then determine the parameters. The examples load the systems
+fitted in the paper, and their synthetic scans are simulated from those same systems, so there the circles and the
+peaks coincide by construction.
 """,
     "network": """
 **Choose a trained network.** A network is trained once for a system (lattice types and order) and a field of view;
 it can then analyse any scan of that kind within seconds. The table tells whether each network fits your scan and
 system. No network fits? Train one (Train tab) or refine your system directly.
+
+The networks of the paper are distributed separately from the code (Zenodo, with the paper): add the folder where
+you unpacked them (the one with manifest.json). Networks with few training steps ("test only") come from a pilot
+training: they check the training chain and are not accurate.
 """,
     "results": """
 **Inference.** *Run network* gives all parameters within seconds; *Refine* fits the model to the scan with the

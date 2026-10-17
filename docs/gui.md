@@ -71,12 +71,16 @@ Set **β** (nonlinearity), **γ** (coupling of the cross terms), **z** (vacuum d
 
 - **Data**: choose your scan (Createc .dat, Nanonis .sxm, Gwyddion/WSxM text, .npy/.npz, or a PNG/JPG with its
   width), or type its path. Raw files keep their channels (pick Z forward/backward, current, …), scan size, bias and
-  setpoint. The scan is levelled; its FFT shows the harmonics of your system of step 1 (check that the first-order
-  circles sit on the strongest peaks) and the detected peaks with their assignment.
+  setpoint. The scan is levelled. Nothing is inferred yet: its FFT shows the harmonics *predicted* by your system of
+  step 1 (circles; check that the first-order circles sit near the strongest peaks) and the peaks *detected* in the
+  scan (crosses), each with the nearest predicted harmonic. The examples are the systems fitted in the paper and their
+  synthetic scans are simulated from them, so there circles and peaks coincide by construction.
 
   <p align="center"><img src="images/gui_data.png" width="720" alt="Data tab: levelled scan, FFT with the harmonics of the system and the detected peaks"></p>
 - **Network**: the trained networks found on this computer, with whether each fits your scan (field of view, pixel
-  size) and your system (lattice types). Add the folder of the paper networks once; it is remembered. *Use its
+  size) and your system (lattice types). The networks of the paper are distributed separately from the code: add
+  the folder where you unpacked them (with `manifest.json`) once; it is remembered. Networks marked *test only*
+  come from a pilot training and are not accurate. *Use its
   lattices as my system* makes step 1 match a network. No network fits? Train one, or *refine my system* directly.
 
   <p align="center"><img src="images/gui_network.png" width="720" alt="Network tab: networks found and their compatibility"></p>

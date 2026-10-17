@@ -123,9 +123,15 @@ class MapView:
             source, renderer = self.groups[label]
             source.data = {k: list(data[k]) for k in EMPTY_CIRCLES}
             renderer.glyph.line_color = data["color"]
-        for label, (source, _) in self.groups.items():
-            if label not in groups:
-                source.data = dict(EMPTY_CIRCLES)
+        stale = [label for label in self.groups if label not in groups]
+        for label in stale:                                  # e.g. the layers of the previous system: drop them
+            _, renderer = self.groups.pop(label)
+            self.fig.renderers = [r for r in self.fig.renderers if r is not renderer]
+            self.hover.renderers = [r for r in self.hover.renderers if r is not renderer]
+        if self.fig.legend:                                  # legend in the order of the groups (order, layer)
+            legend = self.fig.legend[0]
+            items = {id(item.renderers[0]): item for item in legend.items if item.renderers}
+            legend.items = [items[id(self.groups[label][1])] for label in groups if id(self.groups[label][1]) in items]
         self._apply_visibility()
 
     @locked

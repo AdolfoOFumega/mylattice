@@ -33,11 +33,14 @@ def user_networks_folder():
     return os.path.join(base, "networks")
 
 
-def default_folders():
-    """Folders searched for networks: the user folder, $MYLATTICE_NETWORKS (several separated by os.pathsep),
-    and examples/paper/ml of a source checkout."""
+SHORT_TRAINING = 10000                                     # fewer steps: a test of the training chain (pilot)
+
+
+def default_folders(environment=True):
+    """Folders searched for networks: the user folder, $MYLATTICE_NETWORKS (several separated by os.pathsep;
+    environment=False leaves them out) and examples/paper/ml of a source checkout."""
     folders = [user_networks_folder()]
-    env = os.environ.get("MYLATTICE_NETWORKS")
+    env = os.environ.get("MYLATTICE_NETWORKS") if environment else None
     if env:
         folders += [f for f in env.split(os.pathsep) if f]
     here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
@@ -110,11 +113,19 @@ class NetworkInfo:
             self._fingerprint = system.structure().fingerprint() + ("" if weights == "uniform" else f"-{weights}")
         return self._fingerprint
 
+    @property
+    def short_training(self):
+        """True for a test of the training chain (pilot preset): its estimates are not accurate."""
+        return self.steps is not None and int(self.steps) < SHORT_TRAINING
+
     def summary(self):
         lats = ", ".join(f"{n} ({t}{', tied to ' + p if p else ''})" for n, t, p in self.lattices)
-        return (f"{self.name}: {lats}; order {self.order}; field of view {self.field_of_view:.1f} A "
+        text = (f"{self.name}: {lats}; order {self.order}; field of view {self.field_of_view:.1f} A "
                 f"({self.pixels} px x {self.pixel_size:.4f} A); "
                 f"{'calibrated uncertainties' if self.calibration else 'no refinement calibration'}")
+        if self.short_training:
+            text += f"; only {self.steps} training steps (a test of the training chain: not accurate)"
+        return text
 
     def __repr__(self):
         return f"NetworkInfo({self.name!r}, {self.field_of_view:.1f} A, {self.source})"

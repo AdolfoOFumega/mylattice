@@ -125,6 +125,19 @@ def test_latest_only_drops_intermediate_requests():
     assert applied[-1] == 9 and len(applied) <= 4
 
 
+def test_changing_the_system_replaces_the_circles_and_the_legend(app):
+    s = app.state
+    app.explore.static_runner.run_now((s.system.copy(), s.size, s.pixels, False))
+    tbg, settings = load_system("twisted_bilayer_graphene")
+    s.set_system(tbg, size=settings["size"], pixels=settings["pixels"])
+    app.explore.static_runner.run_now((s.system.copy(), s.size, s.pixels, False))
+    fig = app.explore.static_maps.fft
+    labels = [item.label.value for item in fig.fig.legend[0].items]
+    assert {"g1 top", "g1 bottom"} <= set(labels) and not any("NiBr2" in l or "HOPG" in l for l in labels)
+    assert set(fig.groups) == set(labels)
+    assert len(fig.hover.renderers) == len(labels)
+
+
 def test_data_tab_with_a_synthetic_scan_and_a_file(app, tmp_path):
     data = app.inference.data
     data._on_example(None)
@@ -150,6 +163,23 @@ def test_network_tab_finds_networks_and_adopts_their_system(app, tmp_path):
     assert [l.lattice_type for l in adopted.layers] == ["honeycomb", "triangular", "stripe"]
     tab._on_adopt(None)
     assert app.state.size == pytest.approx(100.0)
+
+
+def test_added_network_folders_are_remembered_and_test_networks_flagged(app, tmp_path, monkeypatch):
+    from mylattice.gui import settings
+    from test_library_layer import _fake_network, nibr2
+    _fake_network(tmp_path / "nets", nibr2(), size=100.0, name="nibr2_net")
+    monkeypatch.setenv("MYLATTICE_NETWORKS", str(tmp_path / "nets"))   # also given by the environment
+    tab = app.inference.network
+    _w(tab.folders).value += "\n" + str(tmp_path / "nets")
+    tab.scan()
+    assert os.path.normpath(str(tmp_path / "nets")) in settings.load()["network_folders"]
+    assert tab.paper_hint.visible                                        # no release folder among them
+    info = tab.infos[0]
+    info.steps = 2000
+    assert info.short_training and "test of the training chain" in info.summary()
+    tab.refresh_checks()
+    assert tab.overview.object["training steps"][0] == "2 000 (test only)"
 
 
 def test_server_starts():

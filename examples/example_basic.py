@@ -1,8 +1,5 @@
-# examples/example_basic.py
-
-# Add the root path of the pyqula library
-import os ; import sys 
-sys.path.append("/home/adolfo/codes/mylattice/src")
+# examples/example_basic.py: the original low-level interface (Lattice2D, MultiLattice.get_density).
+# For the interface of the paper (Layer, Heterostructure) see examples/paper/ and tutorials/.
 
 from mylattice import Lattice2D, MultiLattice
 

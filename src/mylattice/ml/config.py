@@ -3,7 +3,7 @@
 A config describes one heterostructure (its primary lattices and the priors of every
 parameter), the geometry of the images (pixels and pixel size, targeted to the
 experiment), the artifact model, the network and the training schedule. See
-examples/ml/nibr2_hopg/nibr2_hopg_stripe_o3.yaml.
+tests/data/nibr2_hopg_stripe_o3.yaml.
 
 Prior specifications (any scalar parameter):
     {fixed: v} | v              fixed value (not inferred)

@@ -2,9 +2,11 @@
 # Step-1 network of SnTe on NbSe2 (Fig. 4): SnTe, NbSe2 and a CDW stripe, fifth order; image 256 px over 250 A.
 # In the paper the 3x1 CDW was then pinned along each NbSe2 direction (Supplementary Section S1).
 # Train:  mylattice-ml train <this file>          (GPU, a few hours; checkpoints in runs/<name>/ next to this file)
-# Infer:  mylattice-ml infer <this file> --image <your image> --no-refine --out <folder>
-# Two-step protocol: bash run_two_step.sh <this file> <your image>
-# experiment.path is a placeholder: pass your image with --image (and adapt scan_size or scale_bar).
+# Infer:  mylattice-ml infer <this file> --image <your image> --out <folder>   (network + refinement, the
+#         protocol of the paper; --no-refine: network only; or use the GUI: mylattice-gui)
+# Optional second network trained for one image: bash run_two_step.sh <this file> <your image>
+# experiment.path is a placeholder: pass your image with --image (raw files and Gwyddion text keep their
+# own size; scan_size is used only for images without one, e.g. screenshots).
 name: snte_nbse2
 seed: 1
 device: auto

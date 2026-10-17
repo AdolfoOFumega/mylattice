@@ -38,7 +38,7 @@ if [ -n "$IMAGE" ]; then
 fi
 if [[ "$NAME" == fig1_bilayer_paper ]]; then
   for Z in 0 2; do
-    step python examples/ml/fig1_bilayer/paper_figure.py --example "$REPORT/example_z$Z/infer" --run "$REPORT" \
+    step python examples/dev/fig1_bilayer/paper_figure.py --example "$REPORT/example_z$Z/infer" --run "$REPORT" \
          --sweep "$REPORT/noise_sweep/noise_sweep.json" --out "$REPORT/figure_z$Z"
   done
 fi

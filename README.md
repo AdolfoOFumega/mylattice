@@ -10,32 +10,50 @@ many more peaks than the lattices themselves:
 
 mylattice models the image as nonlinear combinations of the plane waves of the primary lattices (atomic
 lattices, charge density waves, stripe orders). It tells you which combination produces each peak, and fits
-the model to your measurement. It accompanies the paper *High-order moiré modulations in van der Waals
-heterostructures*.
+the model to your measurement. It accompanies the paper *Machine-learning inference of high-order moiré
+modulations in van der Waals heterostructures*.
 
-- **For experimentalists:** a few commands, no programming needed. Load your raw image (Nanonis, Createc,
-  Gwyddion export or even a screenshot), describe your heterostructure in a short text file, and get every FFT
-  peak labelled with its order and origin.
+- **For experimentalists:** an interactive platform in your web browser (`mylattice-gui`): define your
+  heterostructure from a database of 2D materials, explore the model with sliders, load your raw scan (Nanonis,
+  Createc, Gwyddion export or even a screenshot) and get every FFT peak labelled with its order and origin, or all
+  parameters inferred by a neural network. The same is available as short commands and in Python.
 - **Physics:** the model of the paper, with the exact Fourier spectrum of every order and the vacuum
   (tip–sample) decay of every harmonic.
 - **Automatic inference:** a gradient fit on a normal computer, or the neural networks of the paper, which also
   give calibrated uncertainties. Training them needs a GPU; once trained (the networks of the paper will be
   published), they run on a CPU in seconds.
 
-<p align="center"><img src="docs/images/comparison_example.jpg" width="560" alt="measured image and its FFT with the harmonics of the model circled; simulation of the model"></p>
+<p align="center"><img src="docs/images/gui_explore.png" width="760" alt="the interactive platform: model parameters, simulated STM image and its FFT with the harmonics circled"></p>
 
 ## Install
 
-Python 3.8 or newer (e.g. from [Anaconda](https://www.anaconda.com/download)). Get the code with
+Python 3.10 or newer (e.g. from [Miniforge](https://github.com/conda-forge/miniforge) or
+[Anaconda](https://www.anaconda.com/download)), on Linux, Windows or macOS. Get the code with
 `git clone https://github.com/AdolfoOFumega/mylattice.git` or as a ZIP from the GitHub page ("Code" → "Download
-ZIP"), then in a terminal (Windows: "Anaconda Prompt"), in the mylattice folder:
+ZIP"), then in a terminal (Windows: "Miniforge Prompt" or "Anaconda Prompt"), in the mylattice folder:
 
 ```bash
-pip install .            # everything except the fits and the neural networks
-pip install ".[ml]"      # also `mylattice fit` and `mylattice-ml` (installs PyTorch)
+pip install ".[gui]"            # the library, the command line and the interactive platform
+pip install ".[gui,ml]"         # also the fits and the neural networks (installs PyTorch)
+pip install ".[all]"            # everything, including Jupyter for the tutorial notebook
 ```
 
+PyTorch is large: on a computer without an NVIDIA GPU, install its CPU version first,
+`pip install torch --index-url https://download.pytorch.org/whl/cpu`. With conda you can also create a complete
+environment from `environment.yml` (`conda env create -f environment.yml`).
+
 ## Quick start
+
+**Interactive platform** (in your browser; see [docs/gui.md](docs/gui.md)):
+
+```bash
+mylattice-gui
+```
+
+**Tutorial notebook**: [tutorials/mylattice_tutorial.ipynb](tutorials/mylattice_tutorial.ipynb) explains the model
+and every step, from building a system to the network inference (`jupyter lab tutorials/mylattice_tutorial.ipynb`).
+
+**Command line:**
 
 ```bash
 mylattice peaks scan.sxm --channel Z                       # peaks of your image -> lattice constants, angles
@@ -60,14 +78,24 @@ print(system.harmonics().to_text(20))                      # Fourier peaks: orde
 analysis.compare(analysis.load("scan.sxm", channel="Z"), system, out="comparison")
 ```
 
-**Start with the [tutorial](tutorials/README.md).** It takes 15 minutes, runs on a sample image included in
-the repository, and needs no programming.
+**Start with the [notebook](tutorials/mylattice_tutorial.ipynb) or the command-line
+[tutorial](tutorials/README.md)** (15 minutes, on a sample image included in the repository).
+
+## Trained networks
+
+The networks of the paper (NiBr₂/HOPG, SnTe/NbSe₂, TaSe₂/HOPG and the two-lattice system of Fig. 1) will be
+published with the paper. Unpack them anywhere and add the folder in the GUI (Inference → Network), or set the
+environment variable `MYLATTICE_NETWORKS` to it. New networks, for your system and field of view, can be trained
+from the GUI on a computer cluster ([docs/gui.md](docs/gui.md#training-on-a-cluster)) or with `mylattice-ml`
+([docs/ml_inference.md](docs/ml_inference.md)).
 
 ## Documentation
 
 | | |
 |---|---|
-| [Tutorial](tutorials/README.md) | from an STM image to the identified peaks, step by step (also as a Python script) |
+| [Interactive platform](docs/gui.md) | `mylattice-gui`: system, exploration, inference, training on a cluster |
+| [Tutorial notebook](tutorials/mylattice_tutorial.ipynb) | the model and the workflow, step by step, with figures |
+| [Tutorial](tutorials/README.md) | from an STM image to the identified peaks with the command line (also as a Python script) |
 | [Command line](docs/cli.md) | all commands and their outputs |
 | [System file](docs/system_file.md) | how to describe a heterostructure (lattices, superstructures, model parameters) |
 | [Image formats](docs/image_formats.md) | Nanonis, Createc, text matrices, screenshots; sizes and channels |
@@ -88,8 +116,8 @@ the repository, and needs no programming.
 ## Tests
 
 ```bash
-pip install ".[dev]"
-python -m pytest -q tests              # tests needing PyTorch are skipped when it is not installed
+pip install ".[all,dev]"
+python -m pytest -q tests              # tests needing PyTorch or Panel are skipped when they are not installed
 ```
 
 ## Citation

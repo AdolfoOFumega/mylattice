@@ -2,9 +2,11 @@
 # Step-1 network of 1T-TaSe2 on HOPG (Fig. 5): CDW as amplitude reference, TaSe2 and HOPG tied to it at their known
 # geometry, fourth order; image 256 px over 104.4 A (10 x 10 nm^2 dI/dV map).
 # Train:  mylattice-ml train <this file>          (GPU, a few hours; checkpoints in runs/<name>/ next to this file)
-# Infer:  mylattice-ml infer <this file> --image <your image> --no-refine --out <folder>
-# Two-step protocol: bash run_two_step.sh <this file> <your image>
-# experiment.path is a placeholder: pass your image with --image (and adapt scan_size or scale_bar).
+# Infer:  mylattice-ml infer <this file> --image <your image> --out <folder>   (network + refinement, the
+#         protocol of the paper; --no-refine: network only; or use the GUI: mylattice-gui)
+# Optional second network trained for one image: bash run_two_step.sh <this file> <your image>
+# experiment.path is a placeholder: pass your image with --image (raw files and Gwyddion text keep their
+# own size; scan_size is used only for images without one, e.g. screenshots).
 name: tase2_hopg
 seed: 1
 device: auto

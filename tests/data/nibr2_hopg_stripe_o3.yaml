@@ -83,7 +83,7 @@ storage:
   max_files: 2000
 
 experiment:
-  path: "/home/adolfo/calculos/High-order moire modulations/Figures_paper/Figure_NiBr2_HOPG/results_Ales/A241207.231314.png"
+  path: my_scan.png                          # placeholder (tests pass their images directly)
   colormap: luminance                       # black -> blue -> white, monotonic in luminance
   scale_bar: {length_A: 50.0}               # 5 nm bar burned into the image (detected)
   origin: upper                             # PNG row 0 is the top of the scan

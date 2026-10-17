@@ -3,7 +3,7 @@
 cff-version: 1.2.0
 message: "If you use mylattice, please cite the paper below."
 title: "mylattice: high-order moire modulations of van der Waals heterostructures"
-version: 0.3.0
+version: 0.4.0
 license: MIT
 repository-code: "https://github.com/AdolfoOFumega/mylattice"
 authors:

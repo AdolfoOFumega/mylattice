@@ -9,7 +9,7 @@
 #SBATCH --partition=gpu-debug
 #SBATCH --output=/scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml/slurm_logs/%x-%j.out
 set -eo pipefail
-CONFIG=${1:-examples/ml/nibr2_hopg/nibr2_hopg_stripe_o3.yaml}
+CONFIG=${1:-tests/data/nibr2_hopg_stripe_o3.yaml}
 source /scratch/phys/t30428-staff/adolfo/codes/mylattice/slurm/env.sh
 cd "$MYLATTICE_CODE"
 nvidia-smi --query-gpu=name,memory.total --format=csv

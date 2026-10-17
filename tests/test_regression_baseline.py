@@ -17,8 +17,14 @@ def test_get_density_matches_baseline(name, in_tmp):
     np.testing.assert_allclose(out["density"], BASELINE[name + "__density"], rtol=0, atol=1e-12)
     if name + "__log_fft" in BASELINE.files:
         np.testing.assert_allclose(out["log_fft"], BASELINE[name + "__log_fft"], rtol=1e-9, atol=1e-9)
-        np.testing.assert_allclose(out["reciprocal_neighbors"], BASELINE[name + "__reciprocal_neighbors"],
+        # the same neighbours; their order is not meaningful (and changed with the sort of numpy 2)
+        np.testing.assert_allclose(_rows(out["reciprocal_neighbors"]), _rows(BASELINE[name + "__reciprocal_neighbors"]),
                                    rtol=0, atol=1e-13)
+
+
+def _rows(table):
+    table = np.asarray(table)
+    return table[np.lexsort(np.round(table, 9).T[::-1])]
 
 
 def test_density_text_file_unchanged(in_tmp):

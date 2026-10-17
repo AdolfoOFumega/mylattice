@@ -1,0 +1,26 @@
+# conda environment with everything for mylattice (library, GUI, networks on the CPU, tutorial notebook):
+#   conda env create -f environment.yml      (or: mamba env create -f environment.yml)
+#   conda activate mylattice
+#   mylattice-gui
+# For training on an NVIDIA GPU, install the CUDA build of PyTorch instead (https://pytorch.org).
+name: mylattice
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - numpy
+  - scipy
+  - matplotlib
+  - pyyaml
+  - pillow
+  - pandas
+  - panel>=1.5,<2
+  - bokeh>=3.4
+  - param>=2
+  - platformdirs
+  - jupyterlab
+  - ipykernel
+  - pytorch
+  - pip
+  - pip:
+      - -e .

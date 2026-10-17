@@ -14,6 +14,8 @@ Afterwards, repeat the steps with your own image.
 - a simulated image of the model next to your measurement;
 - optionally, refined values of the lattice constants, twist angles and amplitudes.
 
+If you prefer buttons, start the interactive platform with `mylattice-gui` (docs/gui.md). For a pedagogical tour of the model and of the Python interface, open the notebook `mylattice_tutorial.ipynb` in this folder.
+
 If you prefer Python to the command line, `tutorial.py` in this folder does the same steps. Run it cell by cell
 in VS Code or Spyder (the `# %%` lines are cells), or all at once with `python tutorial.py`.
 
@@ -21,7 +23,7 @@ in VS Code or Spyder (the `# %%` lines are cells), or all at once with `python t
 
 ## 0. Install (once)
 
-You need Python 3.8 or newer (for example from [Anaconda](https://www.anaconda.com/download)). Get mylattice:
+You need Python 3.10 or newer (for example from [Miniforge](https://github.com/conda-forge/miniforge) or [Anaconda](https://www.anaconda.com/download)). Get mylattice:
 - with git: `git clone https://github.com/AdolfoOFumega/mylattice.git`;
 - or download it as a ZIP from the GitHub page ("Code" → "Download ZIP") and unpack it.
 
@@ -305,5 +307,6 @@ lattice constants are off by the same factor. Calibrate with a lattice you know:
   - when no good starting point is known;
   - when you need calibrated uncertainties.
 
-  They need a GPU for training: a few hours once per system, then about half an hour per image.
+  They need a GPU for training (a few hours, once per system and field of view; the GUI submits it to a
+  computer cluster); then each image takes seconds (network) to 1-2 minutes (with the refinement) on a CPU.
 - **The physics of the model:** [docs/model.md](../docs/model.md).

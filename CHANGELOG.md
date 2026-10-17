@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.4.0 (2026-10) — interactive platform, tutorial notebook
+
+- **Interactive platform** (`mylattice-gui`, Panel, in the web browser; `mylattice.gui`): definition of the system
+  (database materials, custom lattices, stripes, superstructures, examples), manual exploration (static view and
+  one angle in real time), loading of raw scans, network registry and compatibility, network estimate and
+  refinement with progress and cancel, reconstruction and FFTs with the harmonics circled, parameters with 68 %
+  intervals, training of new networks on a computer cluster (SSH + Slurm) or on this computer. Help on every
+  control. See docs/gui.md.
+- **Tutorial notebook** `tutorials/mylattice_tutorial.ipynb` (source: `mylattice_tutorial.py`, jupytext).
+- **Library:**
+  - harmonic structures cached across systems (fast re-simulation); `simulate(prune_tol=, single_precision=)`;
+    `Heterostructure.peaks`, `to_yaml`, `to_python`; components on the same wavevector merged before synthesis;
+  - `mylattice.io.open_scan` / `ScanFile` (channels, metadata, bytes input); Createc `[Paramco32]` and
+    `[Parameter]` files; scan rotation and setpoint in the metadata; `to_grid(center=)`;
+  - `mylattice.ml.api` (in-memory inference), `mylattice.ml.networks` (registry), `mylattice.ml.builder`
+    (network configurations), `mylattice.ml.cluster` and `mylattice-ml cluster ...` (training on clusters);
+  - `mylattice.examples` (example systems, synthetic measurements); `analysis.find_peaks` about 8 times faster on
+    large images.
+- **Fixes:** the size stored in a raw file is no longer replaced by `experiment.scan_size` of a network config
+  (`--scan-size` overrides it explicitly); library functions no longer switch the matplotlib backend.
+- **Packaging:** Python >= 3.10; extras `gui`, `notebook`, `all`; `environment.yml`; CI on Linux, Windows and
+  macOS (core, GUI, ML, notebook). Development configurations moved to `examples/dev/`.
+
 ## 0.3.0 (2026-10) — release with the paper
 
 User-friendly interface for experimental users:

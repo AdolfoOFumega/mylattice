@@ -20,10 +20,11 @@ classifiers = [
 ]
 dependencies = [
   "numpy",
-  "matplotlib",
+  "matplotlib>=3.5",
   "scipy",
   "pyyaml",
   "pillow",
+  "platformdirs>=3",
 ]
 
 [project.urls]
@@ -33,7 +34,7 @@ Homepage = "https://github.com/AdolfoOFumega/mylattice"
 # automatic fit (mylattice fit) and neural-network inference (mylattice-ml): PyTorch
 ml = ["torch>=2.1"]
 # interactive platform in the web browser (mylattice-gui)
-gui = ["panel>=1.5,<2", "bokeh>=3.4", "param>=2", "platformdirs>=3", "pandas"]
+gui = ["panel>=1.5,<2", "bokeh>=3.4", "param>=2", "pandas"]
 # the tutorial notebook
 notebook = ["jupyterlab>=4", "ipykernel"]
 dev = ["pytest", "pytest-timeout", "nbmake"]

@@ -2,8 +2,9 @@
 # Step-1 network of the ML section (Fig. 2): any pair of triangular lattices (a_I 5.6-7.5 A, a_II 4.0-5.4 A, any
 # orientation), third order, beta, gamma and z free; 256 px over 10 x 10 nm^2. Synthetic test: see fig1_worked_example.py.
 # Train:  mylattice-ml train <this file>          (GPU, a few hours; checkpoints in runs/<name>/ next to this file)
-# Infer:  mylattice-ml infer <this file> --image <your image> --no-refine --out <folder>
-# Two-step protocol: bash run_two_step.sh <this file> <your image>
+# Infer:  mylattice-ml infer <this file> --image <your image> --out <folder>   (network + refinement, the
+#         protocol of the paper; --no-refine: network only; or use the GUI: mylattice-gui)
+# Optional second network trained for one image: bash run_two_step.sh <this file> <your image>
 name: fig1_bilayer
 seed: 1
 device: auto

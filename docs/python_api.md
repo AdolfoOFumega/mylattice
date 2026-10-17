@@ -51,6 +51,46 @@ print(analysis.assignments_to_text(result["assignments"]))
 log_power, kx, ky = analysis.fourier_power(analysis.level(image.data), image.dx)
 ```
 
+Raw files with several channels are best opened once with `mylattice.io.open_scan` (a path or the bytes of an
+upload); it lists the channels and keeps the metadata (scan size, bias, setpoint, scan rotation):
+
+```python
+from mylattice.io import open_scan
+scan = open_scan("scan.sxm")                       # or open_scan(data, filename="scan.dat")
+print(scan.labels)                                  # ['Z forward', 'Z backward', 'Current forward', ...]
+image = scan.image("Z forward", physical_units=True)    # heights in Angstrom (Nanonis m, Createc DAC units)
+```
+
+## Interactive use and fast previews
+
+The harmonic structure of a system is cached, so changing angles, lattice constants, amplitudes, beta, gamma or z
+and simulating again only re-synthesizes the image. For previews, `simulate(size, pixels, prune_tol=1e-4,
+single_precision=True)` is several times faster (differences below about 1e-3). `system.peaks()` is a fast list
+of the Fourier peaks (arrays; `harmonics()` gives the labelled table). `system.to_yaml()` and `system.to_python()`
+return the system file and a stand-alone script as text. Example systems: `mylattice.examples.load_system(name)`
+and `synthetic_image(name)` (see `mylattice.examples.EXAMPLES`).
+
+## Network inference in Python (needs PyTorch)
+
+```python
+from mylattice.ml.networks import scan, check
+from mylattice.ml.api import infer_network, refine, refine_from_system
+
+networks = {n.name: n for n in scan()}              # networks in the default folders and $MYLATTICE_NETWORKS
+net = networks["nibr2_hopg"]
+print(check(net, image=image, system=system))      # does it fit the image (field of view) and the system?
+result = infer_network(image, net)                 # network estimate (seconds)
+print(result.table())                              # parameters with 68 % intervals
+refined = refine(result)                           # + refinement, the protocol of the paper (1-2 minutes)
+refined.save("my_inference")                       # fit.json, report.json, figure, arrays, script
+fitted = refined.system()                          # the inferred model as a Heterostructure
+fit = refine_from_system(image, system)            # no network: refine your own starting model
+```
+
+Both accept `progress=callback(fraction, message)` and `cancel=threading.Event()`. A network configuration for
+your system and field of view: `mylattice.ml.builder.training_config(system, image=image)`; training on a cluster:
+`mylattice.ml.cluster` (see [gui.md](gui.md#training-on-a-cluster)).
+
 ## Fitting (needs PyTorch)
 
 ```python

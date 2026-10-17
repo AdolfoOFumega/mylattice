@@ -1,7 +1,10 @@
 # Trained networks of the paper "High-order moiré modulations in van der Waals heterostructures"
 
-Networks of the two-step machine-learning inference of mylattice (`mylattice.ml`). Unpack this folder into
-`examples/paper/ml/` of the mylattice repository. Each configuration then finds its network in `runs/<name>/`.
+Networks of the machine-learning inference of mylattice (`mylattice.ml`): neural-network inference plus refinement.
+Unpack this folder anywhere and add it in the GUI (Inference -> Network) or set `MYLATTICE_NETWORKS` to it; or unpack
+it into `examples/paper/ml/` of the repository. Each configuration finds its network in `runs/<name>/`, next to
+`refine_calibration.json` (calibrated uncertainties of the refinement). The step-2 networks are the optional second
+networks trained for the images of the paper.
 
 | name | step | system | used for |
 |---|---|---|---|
@@ -14,13 +17,16 @@ Networks of the two-step machine-learning inference of mylattice (`mylattice.ml`
 | `tase2_hopg` | 1 | TaSe₂ CDW (reference) + TaSe₂ + HOPG tied, 10.44 nm, 256 px | Fig. 5 |
 | `tase2_hopg_step2` | 2 | the TaSe₂/HOPG map of Fig. 5 | |
 
-**Running them.** They run on a CPU, in about 20 s per image including the reconstruction:
+**Running them.** They run on a CPU: about 20 s per image for the network estimate, 1-2 minutes with the
+refinement (the protocol of the paper):
 
 ```bash
 cd examples/paper
-mylattice-ml infer ml/nibr2_hopg.yaml --image data/measurements/nibr2_hopg_synthetic.txt --no-refine --out step1
-mylattice-ml infer ml/nibr2_hopg_step2.yaml --image data/measurements/nibr2_hopg_synthetic.txt --no-refine --out step2
+mylattice-ml infer ml/nibr2_hopg.yaml --image data/measurements/nibr2_hopg_synthetic.txt --out result
+mylattice-ml infer ml/nibr2_hopg.yaml --image data/measurements/nibr2_hopg_synthetic.txt --no-refine --out network_only
 ```
+
+or with buttons: `mylattice-gui` (Inference -> Data, Network, Results).
 
 **Image geometry.**
 - **Step-1 networks** work for any image of their system with the field of view and pixels of their

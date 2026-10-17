@@ -18,7 +18,7 @@ from mylattice.ml.preprocess import FFTFeatures, level  # noqa: E402
 from mylattice.ml.torch_spectral import Grid, TorchSpectrum  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-NIBR2_CONFIG = os.path.join(ROOT, "examples", "ml", "nibr2_hopg", "nibr2_hopg_stripe_o3.yaml")
+NIBR2_CONFIG = os.path.join(ROOT, "tests", "data", "nibr2_hopg_stripe_o3.yaml")
 T = lambda v: torch.tensor(np.asarray(v), dtype=torch.float64)  # noqa: E731
 
 

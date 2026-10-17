@@ -23,11 +23,30 @@ from test_analysis import _write_sxm  # noqa: E402
 
 
 @pytest.fixture
-def app(tmp_path, monkeypatch):
+def fresh(tmp_path, monkeypatch):
+    """A new session (one triangular lattice)."""
     import platformdirs                                                    # keep the user's GUI settings untouched
     monkeypatch.setattr(platformdirs, "user_config_dir", lambda *a, **k: str(tmp_path / "config"))
     monkeypatch.setattr(platformdirs, "user_data_dir", lambda *a, **k: str(tmp_path / "data"))
     return App()
+
+
+@pytest.fixture
+def app(fresh):
+    """A session with the NiBr2/HOPG example loaded (as with the Load example button)."""
+    _w(fresh.system.preset).value = "nibr2_hopg"
+    fresh.system._on_preset(None)
+    return fresh
+
+
+def test_a_new_session_starts_with_one_triangular_lattice(fresh):
+    s = fresh.state.system
+    assert [(l.name, l.lattice_type, l.a) for l in s.layers] == [("lattice", "triangular", 3.0)]
+    r = fresh.explore.static_runner.run_now((s.copy(), fresh.state.size, fresh.state.pixels, False))
+    assert r["image"].shape == (fresh.state.pixels, fresh.state.pixels)
+    assert set(fresh.explore.static_maps.fft.groups) <= {"g1 lattice", "g2", "g3"}       # nothing of an example
+    fresh.system.remove_editor(fresh.system.editors[0])                    # the last layer stays
+    assert len(fresh.state.system.layers) == 1
 
 
 def _widgets(obj, out):

@@ -225,3 +225,13 @@ def test_materials_have_their_polytype_and_old_names_still_work():
         get_material("TaS2")
     layer = Layer.from_material("NbSe2", angle=3.0)
     assert layer.material == "NbSe2-1H" and Layer.from_dict(layer.to_dict()).a == layer.a
+
+
+def test_circle_colours_are_never_grey_black_or_white():
+    from matplotlib.colors import to_rgb
+    from mylattice.plotting import LAYER_COLORS, harmonic_color, order_color
+    colours = list(LAYER_COLORS) + [order_color(o) for o in range(2, 15)]
+    for c in colours:
+        rgb = to_rgb(c)
+        assert max(rgb) - min(rgb) > 0.25, c                 # saturated: not grey, black or white
+    assert harmonic_color({"order": 9, "layers": ["a", "b"]}, ["a", "b"]) in colours

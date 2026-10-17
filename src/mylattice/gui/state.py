@@ -2,7 +2,7 @@
 import numpy as np
 import param
 
-from ..examples import load_system
+from ..heterostructure import Heterostructure, Layer
 
 
 def first_order_kmax(system):
@@ -28,6 +28,12 @@ def aliased_layers(system, dx):
     return out
 
 
+def new_system():
+    """The system a session starts with: one triangular lattice (a = 3 A), to be edited or replaced by an example."""
+    return Heterostructure([Layer("lattice", "triangular", a=3.0, angle=0.0, amplitude=1.0)], order=3, beta=1.0,
+                           gamma=1.0, z=2.0, name="new system")
+
+
 class AppState(param.Parameterized):
     """The system of step 1, the display settings, and the data / network / result of the inference."""
 
@@ -48,9 +54,8 @@ class AppState(param.Parameterized):
 
     def __init__(self, **params):
         super().__init__(**params)
-        if self.system is None:
-            system, settings = load_system("nibr2_hopg")
-            self.system, self.size, self.pixels = system, settings["size"], settings["pixels"]
+        if self.system is None:                      # a neutral start; the examples are loaded on page 1
+            self.system, self.size, self.pixels = new_system(), 100.0, 256
 
     def set_system(self, system, size=None, pixels=None):
         """Replace the system (and optionally the scan size and pixels); notifies all pages."""

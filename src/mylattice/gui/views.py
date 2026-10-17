@@ -6,7 +6,7 @@ import panel as pn
 from bokeh.models import ColumnDataSource, HoverTool, LinearColorMapper
 from bokeh.plotting import figure
 
-from ..plotting import LAYER_COLORS, ORDER_COLORS, fft_crop, fft_limits, image_limits
+from ..plotting import LAYER_COLORS, fft_crop, fft_limits, image_limits, order_color
 from .palettes import palette
 
 EMPTY_CIRCLES = {"x": [], "y": [], "label": [], "q": [], "period": [], "amp": [], "kind": []}
@@ -201,7 +201,7 @@ def harmonic_groups(q, order, mask, amplitude, names, kmax, kinds=None, labels=N
             color = LAYER_COLORS[names.index(layers[0]) % len(LAYER_COLORS)]
         else:
             label = f"g{o}"
-            color = ORDER_COLORS.get(o, "#7f7f7f")
+            color = order_color(max(o, 2))
         kind = (kinds[i] if kinds is not None else ("cross" if len(layers) > 1 else "self harmonic" if o > 1 else
                                                     "first order"))
         text = labels[i] if labels is not None else f"{label}: " + " + ".join(layers)

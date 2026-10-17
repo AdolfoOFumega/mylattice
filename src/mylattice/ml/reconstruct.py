@@ -6,10 +6,8 @@ import numpy as np
 import torch
 from scipy import ndimage
 
+from ..plotting import LAYER_COLORS, order_color
 from .preprocess import full_plane
-
-ORDER_COLORS = {2: "red", 3: "deepskyblue", 4: "yellow", 5: "violet"}
-LATTICE_COLORS = ["white", "cyan", "lime", "orange", "magenta"]
 
 
 def predicted_peaks(refiner, variables, rel_threshold=0.02):
@@ -130,9 +128,9 @@ def comparison_figure(refiner, variables, path, title=""):
     for q, order, mask in zip(pred["q"], pred["order"], pred["mask"]):
         if order <= 1:
             l = int(np.log2(mask)) if mask else 0
-            color, label = LATTICE_COLORS[l % len(LATTICE_COLORS)], f"g1 {names[l]}"
+            color, label = LAYER_COLORS[l % len(LAYER_COLORS)], f"g1 {names[l]}"
         else:
-            color, label = ORDER_COLORS.get(int(order), "violet"), f"g{order}"
+            color, label = order_color(max(int(order), 2)), f"g{order}"
         for sign in (1, -1):
             axes[1, 2].scatter(*(sign * q), s=55, facecolors="none", edgecolors=color, linewidths=1.0,
                                label=label if label not in labelled else None)

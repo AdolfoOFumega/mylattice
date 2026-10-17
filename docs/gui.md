@@ -38,6 +38,7 @@ card.
 
 ### 1 · System
 
+A new session starts with a single triangular lattice (a = 3 Å). Edit it, add layers or load one of the examples.
 Define the primary lattices of your heterostructure, one card per layer:
 - **database material**: lattice type and nominal lattice constant from the 2D materials database (change `a` to
   the value measured in your scan, e.g. to correct the scanner calibration). Dichalcogenides are listed with their

@@ -183,7 +183,8 @@ order or a charge density wave. Choose a material from the database or give the 
 *superstructure* that follows its parent lattice. The model parameters (order, beta, gamma, z) are set in Explore.
 
 Angles are counterclockwise from the x axis of the image; the twist between two layers is the difference of their
-angles. Start from an example to see how a system is built.
+angles. A new session starts with a single triangular lattice: edit it, add layers, or load an example to see how a
+system is built (a system needs at least one layer).
 """,
     "explore": """
 **Explore the model by hand.** The density is the sum of all products of up to N primary waves, weighted by

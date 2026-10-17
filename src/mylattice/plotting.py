@@ -6,9 +6,16 @@ scale bars and frames.
 import numpy as np
 
 # first-order peaks: one colour per layer (as lattice I red, II blue in Fig. 1 of the paper)
-LAYER_COLORS = ["#e8202a", "#2a7fe8", "#16b6d6", "#ff8c1a", "#6f6f6f", "#9467bd", "#8c564b"]
-# higher orders: g2 green, g3 yellow (Fig. 1), then purple, brown, ...
-ORDER_COLORS = {2: "#21b021", 3: "#e8b400", 4: "#b040c0", 5: "#8c564b", 6: "#e377c2", 7: "#7f7f7f"}
+# circles of the harmonics: saturated colours only (no grey, black or white: they vanish on the grey-scale FFT)
+LAYER_COLORS = ["#e8202a", "#2a7fe8", "#16b6d6", "#ff8c1a", "#d81b9a", "#9467bd", "#8c564b"]
+# higher orders: g2 green, g3 yellow (Fig. 1), then purple, brown, pink, olive (and again from green)
+ORDER_COLORS = {2: "#21b021", 3: "#e8b400", 4: "#b040c0", 5: "#8c564b", 6: "#e377c2", 7: "#bcbd22"}
+
+
+def order_color(order):
+    """Colour of the circles of the harmonics of an order >= 2 (cycling beyond order 7)."""
+    order = int(order)
+    return ORDER_COLORS[order] if order in ORDER_COLORS else ORDER_COLORS[2 + (order - 2) % len(ORDER_COLORS)]
 
 
 def _plt():
@@ -99,7 +106,7 @@ def show_fft(ax, log_power, kx, ky, kmax, contrast=(55, 99.95), dynamic_range=12
 def harmonic_color(row, layer_names):
     if row["order"] == 1 and len(row["layers"]) == 1:
         return LAYER_COLORS[layer_names.index(row["layers"][0]) % len(LAYER_COLORS)]
-    return ORDER_COLORS.get(row["order"], "#7f7f7f")
+    return order_color(max(row["order"], 2))
 
 
 def harmonic_label(row):

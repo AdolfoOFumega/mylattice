@@ -19,7 +19,10 @@
   - `mylattice.examples` (example systems, synthetic measurements); `analysis.find_peaks` about 8 times faster on
     large images.
 - **Fixes:** the size stored in a raw file is no longer replaced by `experiment.scan_size` of a network config
-  (`--scan-size` overrides it explicitly); library functions no longer switch the matplotlib backend.
+  (`--scan-size` overrides it explicitly); library functions no longer switch the matplotlib backend; the grid of
+  `mylattice fit` / `refine_from_system` is fine enough for the first-order peaks (256 px, or up to 512 px when
+  needed; before, large atomic-resolution scans such as 40 nm of graphene/hBN lost their atomic peaks and the
+  Fourier stages of the fit were skipped), and the layers a grid cannot resolve are reported.
 - **Packaging:** Python >= 3.10; extras `gui`, `notebook`, `all`; `environment.yml`; CI on Linux, Windows and
   macOS (core, GUI, ML, notebook). Development configurations moved to `examples/dev/`.
 

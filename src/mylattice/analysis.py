@@ -414,6 +414,89 @@ def _explained(system, K, weight, tol, max_order=3, min_amplitude=0.01, by_order
     return float((weight * credit).sum() / weight.sum())
 
 
+def _hexagonal_support(P, w, res, mask):
+    """Weight of the peaks (rows of P where mask) that have a partner at +-60 deg and the same |k| (within 1.5
+    resolution steps): how regular the hexagonal families of the peak set are."""
+    c, s = np.cos(np.pi / 3), np.sin(np.pi / 3)
+    total = 0.0
+    for k in np.where(mask)[0]:
+        for sign in (1.0, -1.0):
+            v = np.array([c * P[k, 0] - sign * s * P[k, 1], sign * s * P[k, 0] + c * P[k, 1]])
+            d = np.minimum(np.hypot(*(P - v).T), np.hypot(*(P + v).T))
+            d[k] = np.inf
+            if d.min() <= 1.5 * res:
+                total += w[k]
+                break
+    return total
+
+
+def scan_distortion(peaks, max_anisotropy=0.15, top=24, candidates=12):
+    """
+    Linear distortion of the Fourier peaks by the scan drift, from the hexagonal families of peaks: three peaks
+    k1, k2, k3 with k1 +- k2 +- k3 = 0 (true for the first shell of a hexagonal lattice under any linear
+    distortion) give a candidate, the square root of their second-moment tensor normalized to unit determinant
+    (it maps a regular family onto them; rotation and isotropic scale are left to the lattices). The candidate (or
+    no distortion) that makes the whole peak set most regular (peaks with a partner at +-60 deg and the same |k|)
+    is kept, so that peaks of different rings that happen to add up do not fake a drift.
+
+    Returns (D (2, 2) symmetric with det 1, anisotropy: ratio of its eigenvalues - 1); D = identity when no
+    distortion makes the peaks more regular. Undistorted peaks: k @ inv(D).T.
+    """
+    P = peaks.q_vectors
+    res = peaks.resolution
+    if len(P) < 3:
+        return np.eye(2), 0.0
+    w = np.log(np.maximum(peaks["snr"], 1.0))
+    qn = np.hypot(*P.T)
+    idx = [k for k in np.argsort(-w) if qn[k] > 8 * res][:top]
+    found = []
+    signs = [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+    for a in range(len(idx)):
+        for b in range(a + 1, len(idx)):
+            for c in range(b + 1, len(idx)):
+                i, j, k = idx[a], idx[b], idx[c]
+                q = qn[[i, j, k]]
+                if q.max() / q.min() > 1 + 2 * max_anisotropy:
+                    continue
+                if min(np.hypot(*(P[i] + s1 * P[j] + s2 * P[k])) for s1, s2 in signs) > 1.5 * res:
+                    continue
+                K = P[[i, j, k]]
+                vals, vecs = np.linalg.eigh(K.T @ K)
+                if vals.min() <= 0:
+                    continue
+                root = vecs @ np.diag(np.sqrt(vals)) @ vecs.T
+                D = root / np.sqrt(np.linalg.det(root))
+                ev = np.linalg.eigvalsh(D)
+                anisotropy = float(ev.max() / ev.min() - 1)
+                if anisotropy <= max_anisotropy:
+                    found.append((float(w[[i, j, k]].sum() * (q.mean() / res) ** 2), D, anisotropy))
+    found.sort(key=lambda t: -t[0])
+    mask = qn > 8 * res
+    best = (np.eye(2), 0.0)
+    best_support = _hexagonal_support(P, w, res, mask)
+    for _, D, anisotropy in found[:candidates]:
+        support = _hexagonal_support(P @ np.linalg.inv(D).T, w, res, mask)
+        if support > best_support * 1.05 + 1e-9:          # clearly more regular than without (or the best so far)
+            best, best_support = (D, anisotropy), support
+    return best
+
+
+def _undistorted(peaks, D):
+    """A PeakTable with the peaks mapped by inv(D) (the scan drift removed)."""
+    if np.allclose(D, np.eye(2)):
+        return peaks
+    inv = np.linalg.inv(D)
+    rows = []
+    for r in peaks:
+        kx, ky = inv @ np.array([r["kx"], r["ky"]])
+        if ky < 0 or (abs(ky) <= 1e-12 and kx < 0):
+            kx, ky = -kx, -ky
+        q = float(np.hypot(kx, ky))
+        rows.append(dict(r, kx=float(kx), ky=float(ky), q=q, period=2 * np.pi / q,
+                         angle=float(np.degrees(np.arctan2(ky, kx)) % 180.0)))
+    return PeakTable(rows, peaks.resolution)
+
+
 def _hypotheses(G, P, qn, weight, resolution, rel_a, kmax, min_fraction, top=3):
     """Rotations and scales of a layer (with its superstructures) that map its first-order vectors G onto a family
     of measured peaks; the best `top`, most complete and tightest first."""
@@ -442,7 +525,8 @@ def _hypotheses(G, P, qn, weight, resolution, rel_a, kmax, min_fraction, top=3):
     return ranked[:top]
 
 
-def start_from_peaks(image, system, peaks=None, rel_a=0.08, snr=8.0, search_hidden=True, min_fraction=0.5):
+def start_from_peaks(image, system, peaks=None, rel_a=0.10, snr=8.0, search_hidden=True, min_fraction=0.5,
+                     drift=True):
     """
     A starting system for a refinement, read off the Fourier peaks of a measured image.
 
@@ -453,7 +537,8 @@ def start_from_peaks(image, system, peaks=None, rel_a=0.08, snr=8.0, search_hidd
     measured peaks is kept (this separates the first-order peaks from nearby moire satellites and cross terms,
     and the layers of nearly equal lattice constant, as graphene/hBN or twisted bilayers). Hidden lattices (no
     first-order peaks): their orientation from the peaks they produce through the moire (search_layer), the visible
-    layers being already set. Amplitudes, beta, gamma and z are kept (the refinement fits them).
+    layers being already set. Amplitudes, beta, gamma and z are kept (the refinement fits them). With drift, the
+    linear distortion of the scan (scan_distortion) is removed from the peaks first.
 
     Parameters
     ----------
@@ -464,12 +549,14 @@ def start_from_peaks(image, system, peaks=None, rel_a=0.08, snr=8.0, search_hidd
     snr : threshold of find_peaks
     search_hidden : orient the hidden lattices with search_layer
     min_fraction : smallest fraction of the first-order peaks of a lattice that must be found
+    drift : remove the linear distortion of the scan (drift) from the peaks first
 
     Returns
     -------
     (Heterostructure, report): report is a list of dicts per untied layer {'layer', 'method' ('peaks',
-    'moire search' or 'kept'), 'a_start', 'a', 'angle_start', 'angle', 'peaks' (number used), 'score'} and the
-    weighted fraction of the measured peaks that the start explains is in report[i]['explained'].
+    'moire search' or 'kept'), 'a_start', 'a', 'angle_start', 'angle', 'peaks' (number used), 'score'}; every
+    entry also holds the weighted fraction of the measured peaks that the start explains ('explained') and the
+    anisotropy of the scan distortion that was removed ('distortion').
     """
     import itertools
     from .heterostructure import ANGLE_PERIOD
@@ -479,12 +566,18 @@ def start_from_peaks(image, system, peaks=None, rel_a=0.08, snr=8.0, search_hidd
     kmax = float(min(0.98 * nyquist, 1.3 * longest * (1 + rel_a))) if longest else 0.98 * nyquist
     if peaks is None:
         peaks = find_peaks(image, snr=snr, kmax=kmax)
+    distortion = 0.0
+    if drift and len(peaks) >= 3:
+        D, distortion = scan_distortion(peaks)
+        peaks = _undistorted(peaks, D)
     P = peaks.q_vectors
     untied = [l for l in system.layers if l.tie is None]
     report = {l.name: {"layer": l.name, "method": "kept", "a_start": l.a, "a": l.a, "angle_start": l.angle,
                        "angle": l.angle, "peaks": 0, "score": None} for l in untied}
     out = system.copy()
     if not len(P):
+        for r in report.values():
+            r.update(explained=0.0, distortion=distortion)
         return out, list(report.values())
     weight = np.log(np.maximum(peaks["snr"], 1.0))
     qn = np.hypot(*P.T)
@@ -526,14 +619,14 @@ def start_from_peaks(image, system, peaks=None, rel_a=0.08, snr=8.0, search_hidd
         return False
 
     def score_of(combo):
-        """Explained peaks; then (beyond 2 %) closeness to the lattice constants of the system; then the stronger
+        """Explained peaks; then (beyond 5 %) closeness to the lattice constants of the system; then the stronger
         peak families on the layers of larger amplitude."""
         chosen = [(name, h) for name, h in zip(names, combo) if h is not None]
         trial = low.copy()
         for name, h in chosen:
             apply(trial, name, h)
         score = _explained(trial, P, weight, tol, max_order, by_order=True)
-        score -= 0.05 * sum(max(0.0, abs(h["s"] - 1) - 0.02) / rel_a for _, h in chosen)
+        score -= 0.05 * sum(max(0.0, abs(h["s"] - 1) - 0.05) / rel_a for _, h in chosen)
         pairs = [(a, b) for a, b in itertools.combinations(chosen, 2) if amplitude[a[0]] != amplitude[b[0]]]
         if pairs:
             strength = lambda h: h["weight"] / h["n"]  # noqa: E731
@@ -595,6 +688,7 @@ def start_from_peaks(image, system, peaks=None, rel_a=0.08, snr=8.0, search_hidd
     rows = [report[l.name] for l in untied]
     for r in rows:
         r["explained"] = explained
+        r["distortion"] = distortion
     return out, rows
 
 

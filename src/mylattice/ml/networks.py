@@ -283,3 +283,31 @@ def check(info, image=None, system=None):
     if not info.calibration:
         out.add("warning", "no refine_calibration.json: refined uncertainties are lower bounds")
     return out
+
+
+def nominal_system(info):
+    """A Heterostructure with the lattices of a network (centres of its priors): matches the network."""
+    from ..heterostructure import Heterostructure, Layer
+    cfg = info.config.system
+    layers = []
+    for lat in cfg.lattices:
+        A = lat.amplitude.center() if not lat.amplitude.is_fixed else lat.amplitude.value
+        if lat.tie is not None:
+            layers.append(Layer.superstructure(lat.tie["to"], scale=lat.tie["scale"], rotation=lat.tie["angle"],
+                                               amplitude=float(A), name=lat.name, lattice_type=lat.lattice_type))
+            continue
+        a = lat.a.center() if not lat.a.is_fixed else lat.a.value
+        b = (lat.b.center() if not lat.b.is_fixed else lat.b.value) if lat.b is not None else None
+        angle = lat.angle.center() if not lat.angle.is_fixed else lat.angle.value
+        layers.append(Layer(lat.name, lat.lattice_type, a=float(a), b=None if b is None else float(b),
+                            angle=float(angle), amplitude=float(A), material=lat.material))
+    ref = cfg.lattices[cfg.reference_index].name
+    for layer in layers:                                    # relative angle priors are relative to the reference
+        spec = next(l for l in cfg.lattices if l.name == layer.name)
+        if spec.relative_to and spec.tie is None and layer.name != ref:
+            layer.angle += next(l for l in layers if l.name == ref).angle
+    beta = cfg.beta.center() if cfg.beta is not None and not cfg.beta.is_fixed else 1.0
+    gamma = cfg.gamma.center() if cfg.gamma is not None and not cfg.gamma.is_fixed else 1.0
+    z = cfg.z.center() if not cfg.z.is_fixed else cfg.z.value
+    return Heterostructure(layers, order=cfg.order, beta=float(beta), gamma=float(gamma), z=float(z),
+                           name=info.name)

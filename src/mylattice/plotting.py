@@ -16,6 +16,37 @@ def _plt():
     return plt
 
 
+def new_figure(figsize, pyplot=True, nrows=1, ncols=1):
+    """(fig, axes) with pyplot, or a matplotlib.figure.Figure that does not touch the pyplot state (threads, GUI)."""
+    if pyplot:
+        return _plt().subplots(nrows, ncols, figsize=figsize)
+    from matplotlib.figure import Figure
+    fig = Figure(figsize=figsize)
+    return fig, fig.subplots(nrows, ncols)
+
+
+def image_limits(data, percentiles=(0.5, 99.5)):
+    """Colour limits of a real-space map: the given percentiles (as in an STM display)."""
+    lo, hi = np.percentile(data, percentiles)
+    return float(lo), float(hi)
+
+
+def fft_crop(log_power, kx, ky, kmax):
+    """Part of a Fourier power map with |kx|, |ky| <= kmax: (crop, kx_crop, ky_crop)."""
+    sx, sy = np.abs(kx) <= kmax, np.abs(ky) <= kmax
+    return log_power[np.ix_(sy, sx)], kx[sx], ky[sy]
+
+
+def fft_limits(crop, contrast=(55, 99.95), dynamic_range=12.0):
+    """
+    Grey-scale limits of a log Fourier power map: the percentiles `contrast`, limited to `dynamic_range` e-folds
+    below the strongest peak (hides the ringing of the window around very strong peaks of clean simulations).
+    """
+    lo, hi = np.percentile(crop, contrast)
+    lo = max(lo, crop.max() - dynamic_range)
+    return float(lo), float(max(hi, lo + 1e-9))
+
+
 def nice_length(width):
     """A round scale-bar length (1, 2 or 5 x 10^k) close to a fifth of the width."""
     target = width / 5.0
@@ -28,7 +59,7 @@ def nice_length(width):
 
 def show_image(ax, data, extent, cmap="Blues_r", scale_bar=True, percentiles=(0.5, 99.5)):
     """Framed map without axes (row 0 of data at the bottom), with a black scale bar."""
-    lo, hi = np.percentile(data, percentiles)
+    lo, hi = image_limits(data, percentiles)
     ax.imshow(data, origin="lower", extent=extent, cmap=cmap, vmin=lo, vmax=hi, interpolation="nearest")
     ax.set_xticks([])
     ax.set_yticks([])
@@ -45,18 +76,16 @@ def show_image(ax, data, extent, cmap="Blues_r", scale_bar=True, percentiles=(0.
                 va="bottom", fontsize=9)
 
 
-def show_fft(ax, log_power, kx, ky, kmax, contrast=(55, 99.95), dynamic_range=12.0):
+def show_fft(ax, log_power, kx, ky, kmax, contrast=(55, 99.95), dynamic_range=12.0, cmap="gray_r"):
     """
     Fourier power (log scale, inverted grey) in |kx|, |ky| <= kmax, framed, with a k-range label.
 
     The grey scale spans the percentiles `contrast` of the shown region, limited to `dynamic_range` e-folds below
     the strongest peak (hides the ringing of the window around very strong peaks of clean simulations).
     """
-    sx, sy = np.abs(kx) <= kmax, np.abs(ky) <= kmax
-    crop = log_power[np.ix_(sy, sx)]
-    lo, hi = np.percentile(crop, contrast)
-    lo = max(lo, crop.max() - dynamic_range)
-    ax.imshow(crop, origin="lower", extent=(kx[sx][0], kx[sx][-1], ky[sy][0], ky[sy][-1]), cmap="gray_r",
+    crop, kxs, kys = fft_crop(log_power, kx, ky, kmax)
+    lo, hi = fft_limits(crop, contrast, dynamic_range)
+    ax.imshow(crop, origin="lower", extent=(kxs[0], kxs[-1], kys[0], kys[-1]), cmap=cmap,
               vmin=lo, vmax=hi, interpolation="nearest")
     ax.set_xlim(-kmax, kmax)
     ax.set_ylim(-kmax, kmax)
@@ -99,17 +128,21 @@ def mark_harmonics(ax, table, layer_names, kmax, min_amplitude=0.01, max_order=N
     return seen
 
 
-def plot_simulation(sim, kmax=None, min_amplitude=0.01, max_order=None, title=None, path=None):
-    """Image and Fourier power of a Simulation, with the harmonics circled."""
-    plt = _plt()
+def plot_simulation(sim, kmax=None, min_amplitude=0.01, max_order=None, title=None, path=None, cmap="Blues_r",
+                    fft_cmap="gray_r", pyplot=True):
+    """
+    Image and Fourier power of a Simulation, with the harmonics circled.
+
+    pyplot=False builds a matplotlib.figure.Figure outside pyplot (safe in threads and in the GUI).
+    """
     from .analysis import default_kmax
     names = [l.name for l in sim.system.layers]
     kmax = kmax or default_kmax(sim)
-    fig, axs = plt.subplots(1, 2, figsize=(9.2, 4.4))
-    show_image(axs[0], sim.image, sim.extent)
+    fig, axs = new_figure((9.2, 4.4), pyplot, 1, 2)
+    show_image(axs[0], sim.image, sim.extent, cmap=cmap)
     axs[0].set_title("simulated image", fontsize=10, loc="left")
     logp, kx, ky = sim.fft()
-    show_fft(axs[1], logp, kx, ky, kmax)
+    show_fft(axs[1], logp, kx, ky, kmax, cmap=fft_cmap)
     mark_harmonics(axs[1], sim.harmonics(min_amplitude=min_amplitude), names, kmax, min_amplitude, max_order)
     axs[1].set_title("Fourier power and harmonics of the model", fontsize=10, loc="left")
     if title or sim.system.name:
@@ -121,14 +154,13 @@ def plot_simulation(sim, kmax=None, min_amplitude=0.01, max_order=None, title=No
 
 
 def plot_comparison(image, sim, assignments=None, kmax=None, min_amplitude=0.01, max_order=None, title=None,
-                    path=None):
+                    path=None, cmap="Blues_r", fft_cmap="gray_r", pyplot=True):
     """
     2 x 2 figure: measured image and its Fourier power with the harmonics of the model circled (top), simulation
     of the model on the same field of view and its Fourier power (bottom). Measured peaks that no harmonic
     explains are marked with red crosses.
     """
     from .analysis import fourier_power, level
-    plt = _plt()
     names = [l.name for l in sim.system.layers]
     data = level(image.data)
     ny, nx = data.shape
@@ -136,11 +168,11 @@ def plot_comparison(image, sim, assignments=None, kmax=None, min_amplitude=0.01,
     from .analysis import default_kmax
     kmax = kmax or default_kmax(sim, image.dx)
     harmonics = sim.harmonics(min_amplitude=min_amplitude)
-    fig, axs = plt.subplots(2, 2, figsize=(9.4, 8.8))
-    show_image(axs[0, 0], data, extent)
+    fig, axs = new_figure((9.4, 8.8), pyplot, 2, 2)
+    show_image(axs[0, 0], data, extent, cmap=cmap)
     axs[0, 0].set_title("measurement", fontsize=10, loc="left")
     logp, kx, ky = fourier_power(data, image.dx)
-    show_fft(axs[0, 1], logp, kx, ky, kmax)
+    show_fft(axs[0, 1], logp, kx, ky, kmax, cmap=fft_cmap)
     mark_harmonics(axs[0, 1], harmonics, names, kmax, min_amplitude, max_order)
     if assignments:
         bad = [a for a in assignments if a["label"] == "unassigned"]
@@ -152,10 +184,10 @@ def plot_comparison(image, sim, assignments=None, kmax=None, min_amplitude=0.01,
                             loc="left")
     else:
         axs[0, 1].set_title("its Fourier power and the harmonics of the model", fontsize=10, loc="left")
-    show_image(axs[1, 0], sim.image, sim.extent)
+    show_image(axs[1, 0], sim.image, sim.extent, cmap=cmap)
     axs[1, 0].set_title("model (same field of view)", fontsize=10, loc="left")
     logp, kx, ky = sim.fft()
-    show_fft(axs[1, 1], logp, kx, ky, kmax)
+    show_fft(axs[1, 1], logp, kx, ky, kmax, cmap=fft_cmap)
     mark_harmonics(axs[1, 1], harmonics, names, kmax, min_amplitude, max_order, legend=False)
     axs[1, 1].set_title("Fourier power of the model", fontsize=10, loc="left")
     if title or sim.system.name:

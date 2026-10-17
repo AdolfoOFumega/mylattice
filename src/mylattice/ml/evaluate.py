@@ -134,14 +134,13 @@ def summary(report):
 
 def plot_report(out, params, pspace, path, max_points=2000):
     """Scatter plots of predicted vs true targets (transformed scalars and angles)."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
     targets = pspace.encode(params)
     S, A = pspace.n_scalar, pspace.n_angle
     cols = 5
     rows = int(math.ceil((S + A) / cols))
-    fig, axes = plt.subplots(rows, cols, figsize=(3.2 * cols, 3.0 * rows), squeeze=False)
+    fig = Figure(figsize=(3.2 * cols, 3.0 * rows))
+    axes = fig.subplots(rows, cols, squeeze=False)
     k = slice(0, max_points)
     mean, std = pspace.scalar_mean.float(), pspace.scalar_std.float()
     for j, (name, prior, _, _) in enumerate(pspace.scalars):
@@ -169,4 +168,3 @@ def plot_report(out, params, pspace, path, max_points=2000):
         ax.axis("off")
     fig.tight_layout()
     fig.savefig(path, dpi=110)
-    plt.close(fig)

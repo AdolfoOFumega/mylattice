@@ -61,6 +61,11 @@ def _number(value, what, layer=None):
 def _short(x):
     """Float rounded to 7 significant digits for the system files."""
     return float(f"{x:.7g}")
+
+
+def _num(x):
+    """Float written with 10 significant digits for generated scripts."""
+    return repr(float(f"{float(x):.10g}"))
 # rotation period of each lattice type (degrees): angles are equivalent modulo this period
 ANGLE_PERIOD = {"triangular": 60.0, "honeycomb": 60.0, "square": 90.0, "rectangular": 180.0, "stripe": 180.0}
 
@@ -319,7 +324,7 @@ class Heterostructure:
                                 spectrum.hermitian)
         return spectrum
 
-    def simulate(self, size=100.0, pixels=256, normalize=True):
+    def simulate(self, size=100.0, pixels=256, normalize=True, prune_tol=1e-12, single_precision=False):
         """
         Simulated STM image of a square field of view.
 
@@ -331,6 +336,11 @@ class Heterostructure:
             Pixels per side; the pixel size is size / pixels and the pixel centres are symmetric around 0.
         normalize : bool
             Scale the image to [0, 1] (as a min-max normalized STM image).
+        prune_tol : float
+            Leave out the Fourier components weaker than prune_tol times the strongest one. The default keeps
+            everything; 1e-4 is several times faster and changes the image by less than about 1e-3 (previews).
+        single_precision : bool
+            Synthesize in single precision (faster, about 1e-6 relative accuracy).
 
         Returns
         -------
@@ -340,7 +350,8 @@ class Heterostructure:
         dx = float(size) / pixels
         coords = (np.arange(pixels) - 0.5 * (pixels - 1)) * dx
         spectrum = self.spectrum()
-        image = spectrum.evaluate(coords, coords, prune_tol=1e-12)
+        image = spectrum.evaluate(coords, coords, prune_tol=prune_tol, single_precision=single_precision,
+                                  merge=True)
         if normalize:
             span = image.max() - image.min()
             image = (image - image.min()) / span if span > 0 else np.zeros_like(image)
@@ -352,6 +363,25 @@ class Heterostructure:
         that produce it and its period. Amplitudes are relative to the strongest peak.
         """
         return HarmonicTable.from_spectrum(self.spectrum(), [l.name for l in self.layers], min_amplitude, max_q)
+
+    def peaks(self, min_amplitude=1e-3, max_q=None, spectrum=None):
+        """
+        Fast list of the Fourier peaks (one per +-q pair, strongest first), without the text labels of
+        `harmonics`: a dict of arrays 'q' (P, 2), 'q_abs', 'amplitude' (relative to the strongest peak),
+        'order' (lowest order), 'lattice_mask' (bit l set when layer l takes part) and 'kind' ('first order',
+        'self harmonic' or 'cross'). Meant for interactive plots, where `harmonics` would be too slow.
+        """
+        spectrum = self.spectrum() if spectrum is None else spectrum
+        table = spectrum.peak_table(min_rel_amplitude=min_amplitude)
+        if len(table["amplitude"]):
+            table["amplitude"] = table["amplitude"] / table["amplitude"].max()
+        if max_q is not None:
+            keep = table["q_abs"] <= max_q
+            table = {k: v[keep] for k, v in table.items()}
+        n_layers = np.array([bin(int(m)).count("1") for m in table["lattice_mask"]], dtype=int)
+        table["kind"] = np.where(table["order"] == 1, "first order",
+                                 np.where(n_layers <= 1, "self harmonic", "cross"))
+        return table
 
     # ------------------------------------------------------------------ description
     def summary(self):
@@ -425,17 +455,55 @@ class Heterostructure:
                    work_function=model.get("work_function", 4.5), shifts=d.get("shifts"), drift=d.get("drift"),
                    name=d.get("name", ""))
 
-    def save(self, path):
-        """Write the system file (YAML for .yaml/.yml, JSON otherwise)."""
+    def to_yaml(self, image=None):
+        """Text of the YAML system file (optionally with an `image:` section {'size': A, 'pixels': n})."""
+        import yaml
         d = self.to_dict()
+        if image:
+            d["image"] = {k: image[k] for k in ("size", "pixels") if k in image}
+        return "# mylattice system file (see docs/system_file.md)\n" + yaml.safe_dump(d, sort_keys=False,
+                                                                                     default_flow_style=None)
+
+    def save(self, path, image=None):
+        """Write the system file (YAML for .yaml/.yml, JSON otherwise)."""
+        path = os.fspath(path)
         with open(path, "w") as f:
             if path.lower().endswith((".yaml", ".yml")):
-                import yaml
-                f.write("# mylattice system file (see docs/system_file.md)\n")
-                yaml.safe_dump(d, f, sort_keys=False, default_flow_style=None)
+                f.write(self.to_yaml(image))
             else:
+                d = self.to_dict()
+                if image:
+                    d["image"] = dict(image)
                 json.dump(d, f, indent=1)
         return path
+
+    def to_python(self, size=100.0, pixels=256):
+        """Text of a stand-alone Python script that rebuilds this system and simulates it (mylattice API)."""
+        lines = ["# Generated by mylattice: rebuild this system and simulate its STM image",
+                 "from mylattice import Layer, Heterostructure", "", "layers = ["]
+        for layer in self.layers:
+            if layer.tie is not None:
+                args = (f"{layer.tie['to']!r}, scale={_num(layer.tie['scale'])}, rotation={_num(layer.tie['rotation'])}, "
+                        f"amplitude={_num(layer.amplitude)}, name={layer.name!r}, lattice_type={layer.lattice_type!r}")
+                lines.append(f"    Layer.superstructure({args}),")
+            else:
+                b = f", b={_num(layer.b)}" if layer.b is not None else ""
+                mat = f", material={layer.material!r}" if layer.material else ""
+                lines.append(f"    Layer({layer.name!r}, {layer.lattice_type!r}, a={_num(layer.a)}{b}, angle={_num(layer.angle)}, "
+                             f"amplitude={_num(layer.amplitude)}{mat}),")
+        lines.append("]")
+        extra = ""
+        if self.shifts is not None:
+            extra += f",\n                         shifts={np.round(self.shifts, 6).tolist()!r}"
+        if self.drift is not None:
+            extra += f",\n                         drift={[round(v, 6) for v in self.drift]!r}"
+        lines += [f"system = Heterostructure(layers, order={self.order}, beta={_num(self.beta)}, gamma={_num(self.gamma)}, "
+                  f"z={_num(self.z)}, work_function={_num(self.work_function)}, name={self.name!r}{extra})",
+                  "print(system.summary())",
+                  f"sim = system.simulate(size={float(size)!r}, pixels={int(pixels)})",
+                  "sim.plot(path='simulation.png')          # image + FFT with the harmonics circled",
+                  "print(sim.harmonics().to_text(20))       # strongest Fourier peaks: order, origin, period", ""]
+        return "\n".join(lines)
 
     @classmethod
     def from_file(cls, path):

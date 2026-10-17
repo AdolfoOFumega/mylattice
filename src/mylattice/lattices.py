@@ -1,10 +1,23 @@
+import threading
+from collections import OrderedDict
+
 import numpy as np
-import matplotlib.pyplot as plt
 from scipy.ndimage import gaussian_filter
 from . import windows_fft
 from .spectral import (HarmonicStructure, Spectrum, exponent_tuples, included_orders,
                        reciprocal_indices, fractional_basis, vacuum_decay_factor,
                        gaussian_blur_factor)
+
+
+class _LazyPyplot:
+    """matplotlib.pyplot imported on first use, so that importing mylattice does not pick a backend."""
+
+    def __getattr__(self, name):
+        import matplotlib.pyplot as pyplot
+        return getattr(pyplot, name)
+
+
+plt = _LazyPyplot()
 
 
 
@@ -366,6 +379,26 @@ def _realspace_density(lattices, intensity, X, Y, high_order, order, unique_orde
 HARMONIC_MARKERS = {2: "s", 3: "^", 4: "D", 5: "p", 6: "h"}
 
 
+_STRUCTURE_CACHE = OrderedDict()
+_STRUCTURE_CACHE_SIZE = 16
+_STRUCTURE_LOCK = threading.Lock()
+
+
+def _cached_structure(key, index_sets, frac_bases, max_order):
+    """HarmonicStructure from a small LRU cache shared by all MultiLattice objects (thread-safe)."""
+    with _STRUCTURE_LOCK:
+        structure = _STRUCTURE_CACHE.get(key)
+        if structure is not None:
+            _STRUCTURE_CACHE.move_to_end(key)
+            return structure
+    structure = HarmonicStructure(index_sets, frac_bases, max_order)       # built outside the lock
+    with _STRUCTURE_LOCK:
+        _STRUCTURE_CACHE[key] = structure
+        while len(_STRUCTURE_CACHE) > _STRUCTURE_CACHE_SIZE:
+            _STRUCTURE_CACHE.popitem(last=False)
+    return structure
+
+
 class MultiLattice:
     def __init__(self, lattices, intensity=None):
         """Combine multiple lattices with given intensity factors."""
@@ -411,16 +444,21 @@ class MultiLattice:
         """
         Parameter-independent HarmonicStructure of the lattice stack up to max_order.
 
-        Cached: it only changes with the lattice types (integer index sets of the
-        reciprocal_neighbors and fractional bases), not with a, b, alpha or amplitudes.
+        Cached (per object and in a small module-level cache shared by all MultiLattice objects): it only changes
+        with the lattice types (integer index sets of the reciprocal_neighbors and fractional bases), not with a, b,
+        alpha or amplitudes, so rebuilding a stack with new angles or amplitudes reuses it. Treat it as read-only.
         """
-        index_sets = [reciprocal_indices(lattice) for lattice in self.lattices]
+        # the order of the first-shell vectors depends on the rotation of the lattice; the structure does not
+        # (same keys and terms), so sorted index sets make the cache independent of the angles
+        index_sets = [np.asarray(sorted(map(tuple, reciprocal_indices(lattice))), dtype=np.int64).reshape(-1, 2)
+                      for lattice in self.lattices]
         frac_bases = [fractional_basis(lattice) for lattice in self.lattices]
         key = (int(max_order),
+               tuple(n.shape for n in index_sets),
                tuple(n.tobytes() for n in index_sets),
                tuple(np.round(f, 12).tobytes() for f in frac_bases))
         if key not in self._structures:
-            self._structures[key] = HarmonicStructure(index_sets, frac_bases, max_order)
+            self._structures[key] = _cached_structure(key, index_sets, frac_bases, max_order)
         return self._structures[key]
 
     def compute_spectrum(self, order=2, high_order=True, unique_order=False, self_factors=None,

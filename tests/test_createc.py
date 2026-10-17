@@ -2,8 +2,7 @@
 import numpy as np
 import pytest
 
-pytest.importorskip("torch")
-from mylattice.ml.io import CREATEC_HEADER_BYTES, load_image, read_createc_dat  # noqa: E402
+from mylattice.io import CREATEC_HEADER_BYTES, load_image, read_createc_dat  # noqa: E402
 
 
 def _write_dat(path, channels):

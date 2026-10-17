@@ -29,16 +29,19 @@ from .spectral import decay_constant
 
 
 def ml_config(system, image_path, size=None, channel=0, colormap="luminance", origin="upper", scale_bar=None,
-              a_range=0.05, angle_range=3.0, fix_geometry=False, pixels=256, name="fit"):
+              a_range=0.05, angle_range=3.0, fix_geometry=False, pixels=256, name="fit", image=None):
     """
     Configuration of mylattice.ml for refining `system` against an image (a dict; see docs/ml_inference.md).
 
     The amplitude of the strongest untied layer is the reference (A = 1; beta rescaled accordingly, which leaves
     the image unchanged). Priors: lattice constants within +-a_range (relative), angles within +-angle_range
     degrees of the system file (or fixed with fix_geometry), amplitudes within a factor 30, beta, gamma and z free.
+    `image` (an STMImage already loaded) replaces reading `image_path`.
     """
-    from .ml.cli import DEFAULT_ARTIFACTS, DEFAULT_TRAIN
-    image = load(image_path, size=size, channel=channel, scale_bar=scale_bar, colormap=colormap, origin=origin)
+    from .ml.defaults import DEFAULT_ARTIFACTS, DEFAULT_TRAIN
+    if image is None:
+        image = load(image_path, size=size, channel=channel, scale_bar=scale_bar, colormap=colormap, origin=origin)
+    image_path = image_path or image.meta.get("path", "image.npz")
     ny, nx = image.data.shape
     width = min(nx, ny) * image.dx * 0.995                       # grid inside the image
     n = int(min(pixels, min(nx, ny)))

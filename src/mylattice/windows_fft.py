@@ -1,5 +1,5 @@
 import numpy as np
-import matplotlib.pyplot as plt
+
 
 def hex_window(shape, alpha=0.3, orientation="flat"):
     """

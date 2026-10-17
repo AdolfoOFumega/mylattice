@@ -112,7 +112,7 @@ def reference_init(pspace, config):
 SCREEN_TOLERANCE = 0.05
 
 
-def screen_twins(refiner, pspace, init, start, source, iterations, log=print):
+def screen_twins(refiner, pspace, init, start, source, iterations, log=print, callback=None):
     """
     Refine the initial parameters and their moire twins briefly and choose among them.
 
@@ -130,7 +130,8 @@ def screen_twins(refiner, pspace, init, start, source, iterations, log=print):
     def screen(label, params, iters):
         v = start(params)
         refiner.register(v)
-        refiner.fit(v, iterations=iters, lbfgs_steps=2, log=lambda m: None)
+        stage_cb = None if callback is None else (lambda stage, step, steps: callback(label, stage, step, steps))
+        refiner.fit(v, iterations=iters, lbfgs_steps=2, log=lambda m: None, callback=stage_cb)
         m = image_metrics(refiner, v)
         phys = {k: x.detach() for k, x in v.physical().items()}
         log(f"  candidate {label}: real-space corr {m['real_space_corr']:.3f}, "
@@ -202,7 +203,7 @@ def run_inference(args, use_network=True, log=print):
     config = load_config(args.config)
     gen = SyntheticGenerator(config, "cpu")
     pspace = gen.pspace
-    image = experiment_image(config, args.image)
+    image = experiment_image(config, args.image, scan_size=getattr(args, "scan_size", None), log=log)
     exp = to_grid(image, gen.grid)
     os.makedirs(args.out, exist_ok=True)
     truth = None

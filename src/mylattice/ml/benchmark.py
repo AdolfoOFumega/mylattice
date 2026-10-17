@@ -178,14 +178,13 @@ def _median_errors(rows):
 
 
 def plot_noise_sweep(summary, path):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
+    from matplotlib.figure import Figure
     levels = summary["levels"]
     names = list(summary["results"][0]["network"])
     cols = 4
     rows = int(math.ceil(len(names) / cols))
-    fig, axes = plt.subplots(rows, cols, figsize=(3.4 * cols, 2.8 * rows), squeeze=False)
+    fig = Figure(figsize=(3.4 * cols, 2.8 * rows))
+    axes = fig.subplots(rows, cols, squeeze=False)
     for ax, name in zip(axes.flat, names):
         for kind, style in (("network", "o-"), ("refined", "s--")):
             values = [r[kind].get(name) for r in summary["results"]]
@@ -198,4 +197,3 @@ def plot_noise_sweep(summary, path):
         ax.axis("off")
     fig.tight_layout()
     fig.savefig(path, dpi=110)
-    plt.close(fig)

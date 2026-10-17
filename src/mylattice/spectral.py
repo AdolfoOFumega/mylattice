@@ -291,7 +291,6 @@ def synthesize(q, coef, x, y, half=None, is_dc=None, chunk_rows=256, single_prec
     coef = np.asarray(coef, dtype=complex)
     x = np.asarray(x, dtype=float)
     y = np.asarray(y, dtype=float)
-    ctype = np.complex64 if single_precision else np.complex128
 
     if half is not None:
         c0 = float(np.sum(np.real(coef[is_dc]))) if is_dc is not None else 0.0
@@ -301,18 +300,51 @@ def synthesize(q, coef, x, y, half=None, is_dc=None, chunk_rows=256, single_prec
         c0 = 0.0
         sel = coef != 0
         factor = 1.0
-    qs = q[sel]
-    cs = coef[sel]
+    return _synthesize_terms(q[sel], coef[sel], x, y, c0, factor, chunk_rows, single_precision)
 
+
+def _plane_waves(phase, single_precision):
+    """exp(i phase); in single precision the phase is reduced modulo 2 pi in float64 before cos/sin in float32."""
+    if not single_precision:
+        return np.exp(1j * phase)
+    p = np.mod(phase, 2 * np.pi).astype(np.float32)
+    out = np.empty(p.shape, dtype=np.complex64)
+    out.real = np.cos(p)
+    out.imag = np.sin(p)
+    return out
+
+
+def _synthesize_terms(qs, cs, x, y, c0, factor, chunk_rows=256, single_precision=False):
+    """c0 + factor * Re(sum_k cs_k exp(i qs_k.r)) on the grid (x, y) (separable matrix product)."""
     out = np.full((len(y), len(x)), c0)
     if len(cs) == 0:
         return out
-    ex_t = np.exp(1j * np.outer(qs[:, 0], x)).astype(ctype, copy=False)          # (K, Nx)
+    ctype = np.complex64 if single_precision else np.complex128
+    ex_t = _plane_waves(np.outer(qs[:, 0], x), single_precision)                      # (K, Nx)
+    cs = cs.astype(ctype)
     for start in range(0, len(y), chunk_rows):
         yy = y[start:start + chunk_rows]
-        ey = (np.exp(1j * np.outer(yy, qs[:, 1])) * cs[None, :]).astype(ctype, copy=False)   # (ny, K)
+        ey = _plane_waves(np.outer(yy, qs[:, 1]), single_precision) * cs[None, :]      # (ny, K)
         out[start:start + len(yy)] += factor * np.real(ey @ ex_t)
     return out
+
+
+def merge_wavevectors(q, coef, q_tol=1e-9):
+    """
+    Sum the coefficients of components with the same wavevector (commensurate lattices, e.g. a CDW and its parent,
+    put several integer keys on one q). The synthesized field is unchanged; it only has fewer terms.
+    """
+    if len(coef) < 2:
+        return q, coef
+    bins = np.rint(np.asarray(q) / q_tol).astype(np.int64)
+    uniq, first, inverse = np.unique(bins, axis=0, return_index=True, return_inverse=True)
+    if len(uniq) == len(coef):
+        return q, coef
+    inverse = inverse.reshape(-1)
+    n = len(uniq)
+    merged = (np.bincount(inverse, weights=coef.real, minlength=n)
+              + 1j * np.bincount(inverse, weights=coef.imag, minlength=n))
+    return np.asarray(q)[first], merged
 
 
 # --- Parameter-independent structure ---
@@ -611,7 +643,7 @@ class Spectrum:
     def q_abs(self):
         return np.hypot(self.q[:, 0], self.q[:, 1])
 
-    def evaluate(self, x, y, prune_tol=0.0, chunk_rows=256, single_precision=False):
+    def evaluate(self, x, y, prune_tol=0.0, chunk_rows=256, single_precision=False, merge=False):
         """
         Unnormalized density on the grid (x, y); out[j, i] at (x[i], y[j]).
 
@@ -621,16 +653,30 @@ class Spectrum:
             Drop components with |coef| < prune_tol * max non-DC |coef|. 0 keeps every
             nonzero component (exact). The error of the unnormalized field is at most
             2 * sum of the dropped |coef|.
+        single_precision : bool
+            Synthesize in complex64 (faster, ~1e-6 relative accuracy; for previews).
+        merge : bool
+            Sum the components that fall on the same wavevector before the synthesis (same field, fewer terms;
+            faster for commensurate superstructures such as CDWs).
         """
         coef = self.coef
         if prune_tol > 0:
             amplitude = np.abs(coef)
             reference = np.max(amplitude[~self.is_dc], initial=0.0)
             coef = np.where(amplitude >= prune_tol * reference, coef, 0.0)
+        if not merge:
+            if self.hermitian:
+                return synthesize(self.q, coef, x, y, half=self.half, is_dc=self.is_dc,
+                                  chunk_rows=chunk_rows, single_precision=single_precision)
+            return synthesize(self.q, coef, x, y, chunk_rows=chunk_rows, single_precision=single_precision)
         if self.hermitian:
-            return synthesize(self.q, coef, x, y, half=self.half, is_dc=self.is_dc,
-                              chunk_rows=chunk_rows, single_precision=single_precision)
-        return synthesize(self.q, coef, x, y, chunk_rows=chunk_rows, single_precision=single_precision)
+            c0 = float(np.sum(np.real(coef[self.is_dc])))
+            sel, factor = self.half & (coef != 0), 2.0
+        else:
+            c0, sel, factor = 0.0, coef != 0, 1.0
+        q, c = merge_wavevectors(self.q[sel], coef[sel])
+        return _synthesize_terms(q, c, np.asarray(x, dtype=float), np.asarray(y, dtype=float), c0, factor,
+                                 chunk_rows, single_precision)
 
     def peak_table(self, min_rel_amplitude=1e-3, q_tol=1e-6):
         """

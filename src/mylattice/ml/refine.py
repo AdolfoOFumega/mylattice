@@ -121,6 +121,20 @@ class FitVariables:
         self.prior = {k: v for k, v in sigma.items() if torch.isfinite(v).any()}
         self.prior_weight = float(weight)
 
+    def clone(self):
+        """Independent copy (same parameter space): refining the copy leaves this one unchanged."""
+        other = FitVariables.__new__(FitVariables)
+        other.pspace = self.pspace
+        other.base = {k: v.clone() for k, v in self.base.items()}
+        other.exponential = self.exponential
+        other.free = {k: v.clone() for k, v in self.free.items()}
+        other.init = {k: v.clone() for k, v in self.init.items()}
+        other.u = {k: v.detach().clone().requires_grad_(True) for k, v in self.u.items()}
+        other.prior = None if self.prior is None else {k: v.clone() for k, v in self.prior.items()}
+        other.prior_weight = self.prior_weight
+        other.prior_skipped = list(self.prior_skipped)
+        return other
+
     def prior_penalty(self):
         """0.5 sum (u / sigma)^2 over the variables with a prior."""
         total = torch.zeros((), dtype=torch.float64)
@@ -291,11 +305,12 @@ class Refiner:
             variables.u["frac"].zero_()
         return score
 
-    def polish_registry(self, variables, steps=300, lr=0.05):
+    def polish_registry(self, variables, steps=300, lr=0.05, callback=None):
         """
         Translations only (all other parameters fixed), real-space loss: completes the closed-form registry
         when coincident harmonics (commensurate superstructures) make the Fourier phases ambiguous.
-        Returns the real-space loss before and after.
+        Returns the real-space loss before and after. callback(stage, step, steps), if given, is called after
+        every step (it may raise an exception to stop).
         """
         u = variables.u["frac"]
         optimizer = torch.optim.Adam([u], lr=lr)
@@ -307,10 +322,12 @@ class Refiner:
             optimizer.zero_grad()
             loss = self.loss(variables, "real", 0.0)
             if float(loss.detach()) < best:         # loss of the current translations, before the step
-                best, best_u = float(loss), u.detach().clone()
+                best, best_u = float(loss.detach()), u.detach().clone()
             loss.backward()
             optimizer.step()
             scheduler.step()
+            if callback is not None:
+                callback("registry", _ + 1, steps)
         with torch.no_grad():
             final = float(self.loss(variables, "real", 0.0))
         if final < best:
@@ -333,10 +350,12 @@ class Refiner:
             for p, v in zip(params, values):
                 p.copy_(v)
 
-    def fit(self, variables, iterations=600, lbfgs_steps=8, log=print):
+    def fit(self, variables, iterations=600, lbfgs_steps=8, log=print, callback=None):
         """
         Staged refinement (see STAGES), then a quasi-Newton polish. If a step gives a non-finite loss, the
         parameters of the last finite step are restored and the refinement continues with the next stage.
+        callback(stage, step, steps), if given, is called after every optimizer step (it may raise an exception,
+        e.g. to cancel the refinement).
         """
         history = []
         for stage in STAGES:
@@ -360,6 +379,8 @@ class Refiner:
                 loss.backward()
                 optimizer.step()
                 scheduler.step()
+                if callback is not None:
+                    callback(stage["name"], it + 1, steps)
             if loss is not None:
                 history.append((stage["name"], float(loss.detach())))
                 log(f"  stage {stage['name']:10s} loss {float(loss.detach()):.4f}")
@@ -388,6 +409,8 @@ class Refiner:
                     log("  stage lbfgs: non-finite loss; last finite parameters kept")
                     break
                 loss = current
+                if callback is not None:
+                    callback("lbfgs", _ + 1, lbfgs_steps)
             if loss is not None:
                 history.append(("lbfgs", float(loss.detach())))
                 log(f"  stage {'lbfgs':10s} loss {float(loss.detach()):.4f}")

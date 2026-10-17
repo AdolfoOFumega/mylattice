@@ -39,17 +39,19 @@ def errors(truth, est, reference):
     from mylattice.heterostructure import ANGLE_PERIOD
     out = {"a_pct": {}, "angle_deg": {}, "amp_log": {}}
     for lt in truth.layers:
-        le = est.layer(lt.name)
-        if lt.tie is None:
-            period = ANGLE_PERIOD.get(lt.lattice_type, 360.0)
-            da, dg = 100.0 * (le.a / lt.a - 1.0), float(_wrap(le.angle - lt.angle, period))
-            if lt.lattice_type == "rectangular" and lt.b and le.b:
-                # the same lattice rotated by 90 deg with a and b exchanged
-                da2, dg2 = 100.0 * (le.b / lt.a - 1.0), float(_wrap(le.angle + 90.0 - lt.angle, period))
-                if abs(da2) + 10 * abs(dg2) < abs(da) + 10 * abs(dg):
-                    da, dg = da2, dg2
-            out["a_pct"][lt.name] = da
-            out["angle_deg"][lt.name] = dg
+        if lt.tie is not None:
+            continue                                   # superstructures follow their parent
+        a_t, b_t, g_t = truth.geometry(lt)
+        a_e, b_e, g_e = est.geometry(est.layer(lt.name))  # the estimate may tie it (e.g. the nominal system)
+        period = ANGLE_PERIOD.get(lt.lattice_type, 360.0)
+        da, dg = 100.0 * (a_e / a_t - 1.0), float(_wrap(g_e - g_t, period))
+        if lt.lattice_type == "rectangular":
+            # the same lattice rotated by 90 deg with a and b exchanged
+            da2, dg2 = 100.0 * (b_e / a_t - 1.0), float(_wrap(g_e + 90.0 - g_t, period))
+            if abs(da2) + 10 * abs(dg2) < abs(da) + 10 * abs(dg):
+                da, dg = da2, dg2
+        out["a_pct"][lt.name] = da
+        out["angle_deg"][lt.name] = dg
     A_t, A_e = truth.layer(reference).amplitude, est.layer(reference).amplitude
     for lt in truth.layers:
         if lt.name != reference:

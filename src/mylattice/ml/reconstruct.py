@@ -6,7 +6,7 @@ import numpy as np
 import torch
 from scipy import ndimage
 
-from ..plotting import LAYER_COLORS, order_color
+from ..plotting import MEASURED_COLOR, group_colors, group_of
 from .preprocess import full_plane
 
 
@@ -125,12 +125,11 @@ def comparison_figure(refiner, variables, path, title=""):
     pred = predicted_peaks(refiner, variables)
     names = [lat.name for lat in refiner.gen.pspace.system.lattices]
     labelled = set()
-    for q, order, mask in zip(pred["q"], pred["order"], pred["mask"]):
-        if order <= 1:
-            l = int(np.log2(mask)) if mask else 0
-            color, label = LAYER_COLORS[l % len(LAYER_COLORS)], f"g1 {names[l]}"
-        else:
-            color, label = order_color(max(int(order), 2)), f"g{order}"
+    groups = [group_of(int(order), [names[l] for l in range(len(names)) if int(mask) >> l & 1])
+              for order, mask in zip(pred["order"], pred["mask"])]
+    colors = group_colors(groups, names)                 # every group of the figure its own colour
+    for q, label in zip(pred["q"], groups):
+        color = colors[label]
         for sign in (1, -1):
             axes[1, 2].scatter(*(sign * q), s=55, facecolors="none", edgecolors=color, linewidths=1.0,
                                label=label if label not in labelled else None)
@@ -138,7 +137,7 @@ def comparison_figure(refiner, variables, path, title=""):
     exp_peaks = experimental_peaks(refiner)
     if len(exp_peaks["q"]):
         both = np.concatenate([exp_peaks["q"], -exp_peaks["q"]])
-        axes[1, 2].scatter(both[:, 0], both[:, 1], s=8, c="orange", marker="x", label="experimental peaks")
+        axes[1, 2].scatter(both[:, 0], both[:, 1], s=8, c=MEASURED_COLOR, marker="x", label="experimental peaks")
     axes[1, 2].legend(fontsize=7, loc="upper right")
     axes[1, 2].set_title("predicted harmonics on the experiment")
     for ax in axes[1]:

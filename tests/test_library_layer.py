@@ -227,11 +227,35 @@ def test_materials_have_their_polytype_and_old_names_still_work():
     assert layer.material == "NbSe2-1H" and Layer.from_dict(layer.to_dict()).a == layer.a
 
 
-def test_circle_colours_are_never_grey_black_or_white():
+def test_circle_colours_are_distinct_and_never_grey_black_or_white():
+    import itertools
     from matplotlib.colors import to_rgb
-    from mylattice.plotting import LAYER_COLORS, harmonic_color, order_color
-    colours = list(LAYER_COLORS) + [order_color(o) for o in range(2, 15)]
-    for c in colours:
+    from mylattice.plotting import MEASURED_COLOR, _lab, group_colors
+    names = [f"L{i}" for i in range(7)]
+    groups = [f"g1 {n}" for n in names] + ["g1 L0+L1"] + [f"g{o}" for o in range(2, 11)]
+    colors = group_colors(groups, names)
+    assert set(colors) == set(groups)
+    for c in colors.values():
         rgb = to_rgb(c)
         assert max(rgb) - min(rgb) > 0.25, c                 # saturated: not grey, black or white
-    assert harmonic_color({"order": 9, "layers": ["a", "b"]}, ["a", "b"]) in colours
+    for a, b in itertools.combinations(list(colors.values()) + [MEASURED_COLOR], 2):
+        assert np.linalg.norm(_lab(a) - _lab(b)) >= 30.0 - 1e-9, (a, b)
+    # the colours of the paper for the usual systems: red, blue, cyan per layer, g2 green, g3 yellow
+    usual = group_colors(["g1 HOPG", "g1 NiBr2", "g1 stripe", "g2", "g3"], ["HOPG", "NiBr2", "stripe"])
+    assert list(usual.values()) == ["#e8202a", "#2a7fe8", "#16b6d6", "#21b021", "#e8b400"]
+
+
+def test_superstructure_peaks_are_their_own_and_every_group_has_a_colour():
+    from mylattice.examples import load_system
+    from mylattice.gui.state import first_order_kmax
+    pytest.importorskip("bokeh")
+    from mylattice.gui.views import system_groups
+    s, st = load_system("tase2_hopg")
+    kmax = min(np.pi / (st["size"] / st["pixels"]), 1.3 * first_order_kmax(s))
+    groups = system_groups(s, s.peaks(min_amplitude=0.005, max_q=kmax), kmax)
+    assert all(not (g == "g1" or (g.startswith("g1 ") and not g[3:])) for g in groups)
+    assert "g1 CDW" in groups                                 # the CDW's own peaks, not "TaSe2+CDW"
+    assert len({g["color"] for g in groups.values()}) == len(groups)
+    p = s.peaks(min_amplitude=0.01, max_q=kmax)                # the fast table agrees with harmonics()
+    first = p["order"] == 1
+    assert set(p["lattice_mask"][first]) == {0b100} and set(p["kind"][p["order"] == 2]) <= {"self harmonic", "cross"}

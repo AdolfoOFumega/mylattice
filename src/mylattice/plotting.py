@@ -12,10 +12,83 @@ LAYER_COLORS = ["#e8202a", "#2a7fe8", "#16b6d6", "#ff8c1a", "#d81b9a", "#9467bd"
 ORDER_COLORS = {2: "#21b021", 3: "#e8b400", 4: "#b040c0", 5: "#8c564b", 6: "#e377c2", 7: "#bcbd22"}
 
 
+# further saturated colours for the groups whose preferred colour is already taken (or too close to a taken one)
+EXTRA_COLORS = ["#00a08a", "#8fd400", "#6a3dff", "#b33c00", "#5ec8ff", "#7a1f5c", "#3de0a0", "#003c9e", "#ff3d9a",
+                "#a07800"]
+MEASURED_COLOR = "#ff7f0e"     # crosses of the detected peaks (no circle group gets a colour close to it)
+SHARED_COLOR = "#00a08a"       # first-order peaks shared by several lattices (e.g. a commensurate superstructure)
+MIN_COLOR_DISTANCE = 30.0      # CIE Lab distance between the colours of two groups of one figure
+
+
 def order_color(order):
-    """Colour of the circles of the harmonics of an order >= 2 (cycling beyond order 7)."""
+    """Preferred colour of the circles of the harmonics of an order >= 2 (cycling beyond order 7)."""
     order = int(order)
     return ORDER_COLORS[order] if order in ORDER_COLORS else ORDER_COLORS[2 + (order - 2) % len(ORDER_COLORS)]
+
+
+def _lab(color):
+    """CIE Lab (D65) of a matplotlib colour: distances between Lab colours follow perceived differences."""
+    from matplotlib.colors import to_rgb
+    rgb = np.asarray(to_rgb(color), dtype=float)
+    rgb = np.where(rgb > 0.04045, ((rgb + 0.055) / 1.055) ** 2.4, rgb / 12.92)
+    xyz = np.array([[0.4124, 0.3576, 0.1805], [0.2126, 0.7152, 0.0722], [0.0193, 0.1192, 0.9505]]) @ rgb
+    t = xyz / np.array([0.95047, 1.0, 1.08883])
+    f = np.where(t > 0.008856, np.cbrt(t), 7.787 * t + 16.0 / 116.0)
+    return np.array([116.0 * f[1] - 16.0, 500.0 * (f[0] - f[1]), 200.0 * (f[1] - f[2])])
+
+
+def distinct_colors(preferred, reserved=(MEASURED_COLOR,), min_distance=MIN_COLOR_DISTANCE):
+    """
+    One colour per group of a figure, in order: the preferred colour if it differs clearly (CIE Lab distance >=
+    min_distance) from the colours already given and from the reserved ones, otherwise the first colour of the
+    palette (layers, orders, extra; then generated hues) that does. Groups never share a colour.
+    """
+    import colorsys
+    used = [_lab(c) for c in reserved]
+    pool = list(dict.fromkeys(list(LAYER_COLORS) + list(ORDER_COLORS.values()) + EXTRA_COLORS))
+    generated = []
+    for k in range(64):                                          # hues spaced by the golden angle
+        r, g, b = colorsys.hsv_to_rgb((0.11 + 0.618034 * k) % 1.0, 0.85, 0.85 if k % 2 else 0.65)
+        generated.append("#%02x%02x%02x" % (round(255 * r), round(255 * g), round(255 * b)))
+    out = []
+    for color in preferred:
+        best, best_d = None, -1.0
+        for c in [color] + pool + generated:
+            d = min((float(np.linalg.norm(_lab(c) - u)) for u in used), default=np.inf)
+            if d >= min_distance:
+                best = c
+                break
+            if d > best_d:
+                best, best_d = c, d
+        out.append(best)
+        used.append(_lab(best))
+    return out
+
+
+def group_of(order, layers):
+    """Legend group of a harmonic: 'g1 <layer>' (first order of one lattice), 'g1 <a>+<b>' (first order shared by
+    several lattices) or 'g<order>'."""
+    if order == 1:
+        return "g1 " + "+".join(layers)
+    return f"g{order}"
+
+
+def group_preference(group, layer_names):
+    """Preferred colour of a legend group (the paper colours: one per layer for g1, one per order)."""
+    if group.startswith("g1 "):
+        layers = group[3:].split("+")
+        if len(layers) == 1 and layers[0] in layer_names:
+            return LAYER_COLORS[layer_names.index(layers[0]) % len(LAYER_COLORS)]
+        return SHARED_COLOR
+    return order_color(max(int(group[1:]), 2))
+
+
+def group_colors(groups, layer_names):
+    """{group: colour} for the legend groups of one figure (sorted by order, then name), all clearly different."""
+    def key(g):
+        return (1 if g.startswith("g1 ") else int(g[1:]), layer_names.index(g[3:]) if g[3:] in layer_names else 99, g)
+    ordered = sorted(set(groups), key=key)
+    return dict(zip(ordered, distinct_colors([group_preference(g, layer_names) for g in ordered])))
 
 
 def _plt():
@@ -103,24 +176,28 @@ def show_fft(ax, log_power, kx, ky, kmax, contrast=(55, 99.95), dynamic_range=12
     ax.set_xlabel(f"|k$_x$|, |k$_y$| ≤ {kmax:.2f} Å$^{{-1}}$", fontsize=7, color="0.3", labelpad=2)
 
 
-def harmonic_color(row, layer_names):
-    if row["order"] == 1 and len(row["layers"]) == 1:
-        return LAYER_COLORS[layer_names.index(row["layers"][0]) % len(LAYER_COLORS)]
-    return order_color(max(row["order"], 2))
+def harmonic_color(row, layer_names, colors=None):
+    """Colour of a harmonic (row of a HarmonicTable); colors: the {group: colour} of the figure (group_colors)."""
+    group = group_of(row["order"], row["layers"])
+    if colors is not None and group in colors:
+        return colors[group]
+    return distinct_colors([group_preference(group, layer_names)], reserved=())[0]
 
 
 def harmonic_label(row):
-    if row["order"] == 1 and len(row["layers"]) == 1:
-        return f"g$_1$ {row['layers'][0]}"
+    if row["order"] == 1:
+        return "g$_1$ " + "+".join(row["layers"])
     return f"g$_{row['order']}$"
 
 
 def mark_harmonics(ax, table, layer_names, kmax, min_amplitude=0.01, max_order=None, size=60, lw=1.3, legend=True):
-    """Open circles at +-q of every harmonic of a HarmonicTable, coloured by layer (first order) or order."""
+    """Open circles at +-q of every harmonic of a HarmonicTable, coloured by layer (first order) or order; every
+    legend group of the figure gets its own colour."""
     seen = {}
     rows = [r for r in table if r["amplitude"] >= min_amplitude and (max_order is None or r["order"] <= max_order)]
+    colors = group_colors([group_of(r["order"], r["layers"]) for r in rows], layer_names)
     for r in sorted(rows, key=lambda r: -r["order"]):            # lowest order drawn on top
-        color = harmonic_color(r, layer_names)
+        color = harmonic_color(r, layer_names, colors)
         for s in (1, -1):
             x, y = s * r["kx"], s * r["ky"]
             if abs(x) <= 0.97 * kmax and abs(y) <= 0.97 * kmax:

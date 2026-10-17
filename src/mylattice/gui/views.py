@@ -6,7 +6,7 @@ import panel as pn
 from bokeh.models import ColumnDataSource, HoverTool, LinearColorMapper
 from bokeh.plotting import figure
 
-from ..plotting import LAYER_COLORS, fft_crop, fft_limits, image_limits, order_color
+from ..plotting import MEASURED_COLOR, fft_crop, fft_limits, group_colors, group_of, image_limits
 from .palettes import palette
 
 EMPTY_CIRCLES = {"x": [], "y": [], "label": [], "q": [], "period": [], "amp": [], "kind": []}
@@ -62,7 +62,7 @@ class MapView:
                                                        ("period", "@period{0.00} Å"), ("amplitude", "@amp{0.0000}")])
         self.fig.add_tools(self.hover)
         self.marks = ColumnDataSource({"x": [], "y": []})
-        self.mark_renderer = self.fig.scatter("x", "y", source=self.marks, marker="x", size=7, color="#ff7f0e",
+        self.mark_renderer = self.fig.scatter("x", "y", source=self.marks, marker="x", size=7, color=MEASURED_COLOR,
                                               line_width=1.6)
         self.box = ColumnDataSource({"x": [], "y": [], "w": [], "h": []})
         self.fig.rect("x", "y", "w", "h", source=self.box, fill_alpha=0.0, line_color="#e8202a", line_width=2,
@@ -196,12 +196,8 @@ def harmonic_groups(q, order, mask, amplitude, names, kmax, kinds=None, labels=N
         if amplitude[i] < min_amplitude or (max_order is not None and o > max_order) or o < 1:
             continue
         layers = [names[l] for l in range(len(names)) if mask[i] >> l & 1]
-        if o == 1 and len(layers) == 1:
-            label = f"g1 {layers[0]}"
-            color = LAYER_COLORS[names.index(layers[0]) % len(LAYER_COLORS)]
-        else:
-            label = f"g{o}"
-            color = order_color(max(o, 2))
+        label = group_of(o, layers)                     # g1 <layer>, g1 <a>+<b> (shared), g<order>
+        color = None
         kind = (kinds[i] if kinds is not None else ("cross" if len(layers) > 1 else "self harmonic" if o > 1 else
                                                     "first order"))
         text = labels[i] if labels is not None else f"{label}: " + " + ".join(layers)
@@ -218,6 +214,9 @@ def harmonic_groups(q, order, mask, amplitude, names, kmax, kinds=None, labels=N
                 g["period"].append(2 * np.pi / qa if qa > 0 else float("inf"))
                 g["amp"].append(float(amplitude[i]))
                 g["kind"].append(str(kind))
+    colors = group_colors(list(groups), list(names))   # every group of the figure its own colour
+    for label, g in groups.items():
+        g["color"] = colors[label]
     return dict(sorted(groups.items(), key=lambda kv: (kv[1]["order"], kv[0])))
 
 

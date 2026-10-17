@@ -371,11 +371,15 @@ class Heterostructure:
         """
         Fast list of the Fourier peaks (one per +-q pair, strongest first), without the text labels of
         `harmonics`: a dict of arrays 'q' (P, 2), 'q_abs', 'amplitude' (relative to the strongest peak),
-        'order' (lowest order), 'lattice_mask' (bit l set when layer l takes part) and 'kind' ('first order',
+        'order' (lowest order), 'lattice_mask' (bit l set when layer l takes part in the lowest-order combination,
+        the origin of the peak as in `harmonics`), 'coincident_mask' (other layers whose combinations land on the
+        same wavevector, e.g. a commensurate superstructure and its parent) and 'kind' ('first order',
         'self harmonic' or 'cross'). Meant for interactive plots, where `harmonics` would be too slow.
         """
         spectrum = self.spectrum() if spectrum is None else spectrum
         table = spectrum.peak_table(min_rel_amplitude=min_amplitude)
+        table["coincident_mask"] = table["lattice_mask"] & ~table["origin_mask"]
+        table["lattice_mask"] = table.pop("origin_mask")
         if len(table["amplitude"]):
             table["amplitude"] = table["amplitude"] / table["amplitude"].max()
         if max_q is not None:

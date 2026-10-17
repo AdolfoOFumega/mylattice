@@ -690,7 +690,8 @@ class Spectrum:
         -------
         table : dict of arrays
             'q' (P, 2), 'q_abs', 'amplitude', 'order' (lowest order), 'lattice_mask'
-            (OR of the contributing keys) and 'damping'.
+            (OR of the contributing keys), 'origin_mask' (lattices of the lowest-order, then strongest,
+            contribution) and 'damping'.
         """
         sel = ~self.is_dc & (self.coef != 0)
         q = self.q[sel].copy()
@@ -708,7 +709,7 @@ class Spectrum:
         q, coef, order, mask, damping, bins = q[keep], coef[keep], order[keep], mask[keep], damping[keep], bins[keep]
         empty = {"q": np.zeros((0, 2)), "q_abs": np.zeros(0), "amplitude": np.zeros(0),
                  "order": np.zeros(0, dtype=np.int64), "lattice_mask": np.zeros(0, dtype=np.int64),
-                 "damping": np.zeros(0)}
+                 "origin_mask": np.zeros(0, dtype=np.int64), "damping": np.zeros(0)}
         if len(coef) == 0:
             return empty
 
@@ -727,6 +728,14 @@ class Spectrum:
         np.minimum.at(min_order, inverse, order)
         lattice_mask = np.zeros(n, dtype=np.int64)
         np.bitwise_or.at(lattice_mask, inverse, mask)
+        # the origin of a peak: the lattices of its lowest-order (then strongest) component, as in HarmonicTable
+        # (commensurate lattices put other combinations on the same wavevector, e.g. cross terms of a CDW with its
+        # parent on every peak of the CDW)
+        rank = np.lexsort((-np.abs(coef), order, inverse))
+        first = np.ones(len(rank), dtype=bool)
+        first[1:] = inverse[rank][1:] != inverse[rank][:-1]
+        origin_mask = np.zeros(n, dtype=np.int64)
+        origin_mask[inverse[rank][first]] = mask[rank][first]
         damp = np.zeros(n)
         np.maximum.at(damp, inverse, damping)
 
@@ -737,4 +746,5 @@ class Spectrum:
         q_peak = q_peak[sel][idx]
         return {"q": q_peak, "q_abs": np.hypot(q_peak[:, 0], q_peak[:, 1]),
                 "amplitude": amplitude[sel][idx], "order": min_order[sel][idx],
-                "lattice_mask": lattice_mask[sel][idx], "damping": damp[sel][idx]}
+                "lattice_mask": lattice_mask[sel][idx], "origin_mask": origin_mask[sel][idx],
+                "damping": damp[sel][idx]}

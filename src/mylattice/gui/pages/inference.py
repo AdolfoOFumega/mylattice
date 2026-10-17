@@ -1,4 +1,4 @@
-"""Page 1.2: machine-learning inference (data, network, results; the training tab is in training.py)."""
+"""Page 3: machine-learning inference (data, network, results; the training tab is in training.py)."""
 import importlib.util
 import io
 import json

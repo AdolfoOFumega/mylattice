@@ -57,7 +57,7 @@ MoS₂/WSe₂). Below the layers: the scan size and pixels, the order N of the m
 default: Blues_r for real space, inverted grey for the FFT). **Save system** writes a YAML file that the command line
 (`mylattice simulate my_system.yaml`) and Python (`Heterostructure.from_file`) read as well.
 
-### 1.1 · Explore
+### 2 · Explore
 
 Set **β** (nonlinearity), **γ** (coupling of the cross terms), **z** (vacuum decay) and the amplitudes by hand.
 - **Static**: the angles of all layers; the simulated image and its FFT with every harmonic circled (first order per
@@ -66,10 +66,13 @@ Set **β** (nonlinearity), **γ** (coupling of the cross terms), **z** (vacuum d
   data, harmonics, a Python script).
 - **Dynamic (one angle)**: choose a layer and drag its angle (or press play): the image and the FFT follow in real
   time (a fast preview while dragging, full resolution when you release). *Keep this angle* stores it in the system.
+- **Rotate together** (under the angles, for both views): tick two or more layers and they turn as one: changing the
+  angle of one of them rotates the others by the same amount, so that their relative angles stay fixed (e.g. a
+  twisted bilayer rotated as a whole against its substrate).
 
 <p align="center"><img src="images/gui_dynamic.png" width="720" alt="Dynamic view: angle slider and live STM image and FFT"></p>
 
-### 1.2 · Inference
+### 3 · Inference
 
 - **Data**: choose your scan (Createc .dat, Nanonis .sxm, Gwyddion/WSxM text, .npy/.npz, or a PNG/JPG with its
   width), or type its path. Raw files keep their channels (pick Z forward/backward, current, …), scan size, bias and

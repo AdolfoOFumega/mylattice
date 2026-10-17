@@ -72,6 +72,27 @@ def test_explore_angle_updates_system_and_editors(app):
     assert editor.value("angle") == 15.0
 
 
+def test_rotate_together_keeps_the_relative_angle(app):
+    page, s = app.explore, app.state
+    hopg, nibr2 = s.system.layer("HOPG").angle, s.system.layer("NiBr2").angle
+    _w(page.link).value = ["HOPG", "NiBr2"]
+    page.angle_widgets["HOPG"].value = hopg + 2.0                         # static view
+    assert s.system.layer("NiBr2").angle == pytest.approx(nibr2 + 2.0)
+    assert page.angle_widgets["NiBr2"].value == pytest.approx(nibr2 + 2.0)
+    _w(page.dyn_layer).value = "NiBr2"                                   # dynamic view
+    page._reset_dyn_slider()
+    _w(page.dyn_angle).value = s.system.layer("NiBr2").angle + 1.5
+    system = page._dyn_args(preview=True)[0]
+    assert system.layer("HOPG").angle == pytest.approx(hopg + 3.5)
+    assert s.system.layer("HOPG").angle == pytest.approx(hopg + 2.0)     # not stored until "Keep this angle"
+    page._on_dyn_apply(None)
+    twist = s.system.layer("NiBr2").angle - s.system.layer("HOPG").angle
+    assert twist == pytest.approx(nibr2 - hopg)
+    _w(page.link).value = ["HOPG"]                                       # one ticked: no link
+    page.angle_widgets["HOPG"].value = s.system.layer("HOPG").angle + 1.0
+    assert s.system.layer("NiBr2").angle - s.system.layer("HOPG").angle == pytest.approx(nibr2 - hopg - 1.0)
+
+
 def test_dynamic_slider_does_not_change_the_system_until_applied(app):
     name = _w(app.explore.dyn_layer).value
     before = app.state.system.layer(name).angle

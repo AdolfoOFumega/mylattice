@@ -1,4 +1,4 @@
-"""Page 1.1: manual exploration of the model (static view of a set of angles; dynamic view of one angle)."""
+"""Page 2: manual exploration of the model (static view of a set of angles; dynamic view of one angle)."""
 import csv
 import io
 import time
@@ -132,10 +132,14 @@ class ExplorePage:
             _w(w).param.watch(self._on_param_final, "value_throttled")
         self.angles = pn.Column()
         self.angle_widgets = {}
+        self.link = tip(pn.widgets.CheckBoxGroup(name="Rotate together", options=[], value=[], inline=True),
+                        "link_angles")
+        _w(self.link).param.watch(lambda e: self._on_link(), "value")
         params_box = pn.Column(
             pn.Card(self.beta, self.gamma, self.z, pn.pane.Markdown("**Amplitudes**"), self.amplitudes, self.suggest,
                     title="Model parameters", width=320, collapsible=False),
-            pn.Card(self.angles, title="Angles of the layers (°)", width=320, collapsible=False))
+            pn.Card(self.angles, pn.pane.Markdown("**Rotate together** (their relative angles stay fixed)"),
+                    self.link, title="Angles of the layers (°)", width=320, collapsible=False))
         # ............................................................ static
         self.static_maps = MapPair(state)
         self.readout = pn.pane.Markdown("", sizing_mode="stretch_width")
@@ -221,6 +225,11 @@ class ExplorePage:
                     angle = s.layer(name).angle
                     if abs(w.value - angle) > 1e-9:
                         w.value = float(angle)
+            link = _w(self.link)
+            if list(link.options) != untied:
+                kept = [n for n in link.value if n in untied]
+                link.options = untied
+                link.value = kept
             dyn = _w(self.dyn_layer)
             reset = list(dyn.options) != untied
             if reset:
@@ -265,10 +274,37 @@ class ExplorePage:
         self.state.system.layer(name).amplitude = float(event.new)
         self._notify(preview=not final)
 
+    def linked(self, name):
+        """The other layers that rotate together with `name` (Rotate together, two or more ticked)."""
+        chosen = list(_w(self.link).value)
+        return [n for n in chosen if n != name] if name in chosen and len(chosen) >= 2 else []
+
+    def _rotate(self, system, name, angle):
+        """Set the angle of a layer of `system` and turn the layers linked to it by the same amount."""
+        delta = float(angle) - system.layer(name).angle
+        system.layer(name).angle = float(angle)
+        for other in self.linked(name):
+            system.layer(other).angle += delta
+        return delta
+
+    def _on_link(self):
+        if self._busy:
+            return
+        if self.tabs.active == 1:                                # the live view with the new link
+            self.dyn_runner.submit(self._dyn_args(preview=False))
+
     def _on_static_angle(self, name, event):
         if self._busy:
             return
-        self.state.system.layer(name).angle = float(event.new)
+        self._rotate(self.state.system, name, event.new)
+        others = self.linked(name)
+        if others:
+            self._busy = True
+            try:
+                for other in others:
+                    self.angle_widgets[other].value = float(self.state.system.layer(other).angle)
+            finally:
+                self._busy = False
         self._notify(preview=False)
 
     def _notify(self, preview):
@@ -375,7 +411,7 @@ class ExplorePage:
         system = self.state.system.copy()
         name = _w(self.dyn_layer).value
         if name:
-            system.layer(name).angle = float(_w(self.dyn_angle).value)
+            self._rotate(system, name, _w(self.dyn_angle).value)
         return (system, self.state.size, self.state.pixels, preview, self.state.effective_kmax())
 
     def _on_dyn_angle(self, event):
@@ -406,7 +442,7 @@ class ExplorePage:
         name = _w(self.dyn_layer).value
         if not name:
             return
-        self.state.system.layer(name).angle = float(_w(self.dyn_angle).value)
+        self._rotate(self.state.system, name, _w(self.dyn_angle).value)
         self._dyn_center = float(_w(self.dyn_angle).value)
         self.state.changed()
 

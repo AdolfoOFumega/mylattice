@@ -64,6 +64,9 @@ TOOLTIPS = {
     "suggest": "Reset beta, gamma, z and the amplitudes to generic starting values (beta 1, gamma 1, z 2 A, first layer "
                "1, others 0.5).",
     "static_angle": "Orientation of this layer in degrees (see the System page). Superstructures follow their parent.",
+    "link_angles": "Tick two or more layers to rotate them together: changing the angle of one of them (here or with "
+                   "the slider of the Dynamic view) turns the others by the same amount, so that their relative "
+                   "angles (twists) stay fixed, e.g. to rotate a twisted bilayer as a whole against its substrate.",
     "circles": "Circle the Fourier peaks of the model: first order coloured per layer, higher orders by order "
                "(g2 green, g3 yellow, ...). Click the legend to hide one group.",
     "orders_shown": "Orders of the harmonics that are circled.",

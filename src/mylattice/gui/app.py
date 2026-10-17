@@ -24,14 +24,14 @@ class App:
         self.state = state or AppState()
         self.system = SystemPage(self.state)
         self.explore = ExplorePage(self.state)
-        pages = [("1 · System", self.system.view), ("1.1 · Explore", self.explore.view)]
+        pages = [("1 · System", self.system.view), ("2 · Explore", self.explore.view)]
         try:
             from .pages.inference import InferencePage
             self.inference = InferencePage(self.state, self)
-            pages.append(("1.2 · Inference", self.inference.view))
+            pages.append(("3 · Inference", self.inference.view))
         except ImportError as err:                       # torch or another optional dependency missing
             self.inference = None
-            pages.append(("1.2 · Inference", pn.pane.Alert(f"The inference needs PyTorch: pip install "
+            pages.append(("3 · Inference", pn.pane.Alert(f"The inference needs PyTorch: pip install "
                                                            f"\"mylattice[gui,ml]\" ({err})", alert_type="warning")))
         from .pages.help_page import help_view
         pages.append(("Help", help_view()))

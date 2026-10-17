@@ -608,80 +608,122 @@ def start_from_peaks(image, system, peaks=None, rel_a=0.10, snr=8.0, search_hidd
         return la.lattice_type == lb.lattice_type and (la.material == lb.material if la.material and lb.material
                                                        else abs(la.a / lb.a - 1) < 0.02)
 
-    def symmetric_swap(combo):
-        """A family on a layer while a stronger layer of the same kind (twisted homobilayer) stays empty."""
-        chosen = dict(zip(names, combo))
-        for i in names:
-            for j in names:
-                if (i != j and chosen[i] is None and chosen[j] is not None and amplitude[i] > amplitude[j]
-                        and same_kind(i, j) and any(h["peaks"] == chosen[j]["peaks"] for h in options[i])):
-                    return True
-        return False
+    def same_material_constant(name, chosen):
+        """Lattice constant of a visible layer of the same kind (twisted homobilayers), or None."""
+        for other, h in chosen.items():
+            if other != name and h is not None and h.get("kind") == "peaks" and same_kind(name, other):
+                return system.layer(other).a / h["s"]
+        return None
 
-    def score_of(combo):
-        """Explained peaks; then (beyond 5 %) closeness to the lattice constants of the system; then the stronger
-        peak families on the layers of larger amplitude."""
+    def moire_search(name, base, twin_a):
+        """Orientation (and lattice constant) of a layer from the peaks it makes through the moire, the other
+        layers as in `base`: a full-period search, then a local search of angle and lattice constant."""
+        trial = base.copy()                              # the full order: hidden lattices show in weak harmonics
+        if twin_a is not None:
+            trial.layer(name).a = float(twin_a)
+        try:
+            found = search_layer(image, trial, name, peaks=peaks, top=1, max_order=max_order)
+            if not found or found[0]["score"] <= 0:
+                return None
+            a0, t0 = trial.layer(name).a, found[0]["angle"]
+            span = 0.0 if twin_a is not None else 0.03
+            local = search_layer(image, trial, name, peaks=peaks, top=1, max_order=max_order,
+                                 angles=t0 + np.arange(-0.6, 0.601, 0.05),
+                                 a_values=a0 * (1 + np.arange(-span, span + 1e-9, 0.0025)) if span else None)
+            if local and local[0]["score"] >= found[0]["score"]:
+                found = local
+        except ValueError:
+            return None
+        return {"kind": "moire", "angle": float(found[0]["angle"]), "a": float(found[0]["a"]), "n": 0,
+                "peaks": frozenset(), "score": float(found[0]["score"]), "explained": int(found[0]["explained"])}
+
+    for name in names:
+        for h in options[name]:
+            h["kind"] = "peaks"
+    # layers without a complete and tight family of their own peaks: their orientation from the moire as one more
+    # candidate (the other layers on their best family), so that a weak family of satellites does not win only
+    # because the alternative was left at the starting angle
+    if search_hidden:
+        base = system.copy()
+        for name in names:
+            apply(base, name, options[name][0])
+        for layer in untied:
+            name = layer.name
+            if name not in options:
+                continue
+            if any(h["n"] >= h["expected"] and h["residual"] <= 0.3 for h in options[name]):
+                continue
+            twin_a = same_material_constant(name, {n: options[n][0] for n in names if n != name})
+            alt = moire_search(name, base, twin_a)
+            if alt is not None:
+                options[name] = options[name] + [alt]
+        names = [n for n in options if options[n]]
+
+    def apply_any(target_system, name, h):
+        if h.get("kind") == "moire":
+            t = target_system.layer(name)
+            t.a, t.angle = float(h["a"]), float(h["angle"])
+        else:
+            apply(target_system, name, h)
+
+    def score_any(combo):
         chosen = [(name, h) for name, h in zip(names, combo) if h is not None]
         trial = low.copy()
         for name, h in chosen:
-            apply(trial, name, h)
+            apply_any(trial, name, h)
         score = _explained(trial, P, weight, tol, max_order, by_order=True)
-        score -= 0.05 * sum(max(0.0, abs(h["s"] - 1) - 0.05) / rel_a for _, h in chosen)
-        pairs = [(a, b) for a, b in itertools.combinations(chosen, 2) if amplitude[a[0]] != amplitude[b[0]]]
+        score -= 0.05 * sum(max(0.0, abs(h["s"] - 1) - 0.05) / rel_a for _, h in chosen if h.get("kind") == "peaks")
+        fam = [(n, h) for n, h in chosen if h.get("kind") == "peaks"]
+        pairs = [(a, b) for a, b in itertools.combinations(fam, 2) if amplitude[a[0]] != amplitude[b[0]]]
         if pairs:
             strength = lambda h: h["weight"] / h["n"]  # noqa: E731
             agree = sum((amplitude[a[0]] > amplitude[b[0]]) == (strength(a[1]) > strength(b[1])) for a, b in pairs)
             score += 0.01 * agree / len(pairs)
         return score
 
+    def swap_any(combo):
+        chosen = dict(zip(names, combo))
+        for i in names:
+            for j in names:
+                hi, hj = chosen[i], chosen[j]
+                if (i != j and (hi is None or hi.get("kind") == "moire") and hj is not None and hj.get("kind") ==
+                        "peaks" and amplitude[i] > amplitude[j] and same_kind(i, j)
+                        and any(h.get("kind") == "peaks" and h["peaks"] == hj["peaks"] for h in options[i])):
+                    return True
+        return False
+
     best, best_score = (), -np.inf
     for combo in itertools.product(*[options[n] + [None] for n in names]):   # None: the layer is not visible
-        taken = [h["peaks"] for h in combo if h is not None]
+        taken = [h["peaks"] for h in combo if h is not None and h.get("kind") == "peaks"]
         if taken and sum(len(t) for t in taken) != len(frozenset().union(*taken)):
             continue                                     # two layers on the same peaks
-        if symmetric_swap(combo):
+        if swap_any(combo):
             continue
-        score = score_of(combo)
+        score = score_any(combo)
         if score > best_score + 1e-12:
             best, best_score = combo, score
-    for name, h in zip(names, best):
+    chosen = dict(zip(names, best)) if best else {}
+    for name, h in chosen.items():
         if h is None:
             continue
-        apply(out, name, h)
-        report[name].update(method="peaks", a=out.layer(name).a, angle=out.layer(name).angle, peaks=h["n"],
-                            score=h["n"] / max(h["expected"], 1))
-    if search_hidden:
-        for layer in untied:
+        apply_any(out, name, h)
+        if h.get("kind") == "moire":
+            report[name].update(method="moire search", a=out.layer(name).a, angle=out.layer(name).angle,
+                                score=h["score"], peaks=h["explained"])
+        else:
+            report[name].update(method="peaks", a=out.layer(name).a, angle=out.layer(name).angle, peaks=h["n"],
+                                score=h["n"] / max(h["expected"], 1))
+    if search_hidden:                                    # the moire layers again with the final visible layers,
+        for layer in untied:                             # and the layers without any candidate
             entry = report[layer.name]
-            if entry["method"] != "kept":
+            if entry["method"] == "peaks":
                 continue
-            target = out.layer(layer.name)
-            # a hidden layer of the same material as a visible one (twisted homobilayers): its measured constant
-            twin = [report[l.name] for l in untied if report[l.name]["method"] == "peaks" and l.lattice_type ==
-                    layer.lattice_type and (l.material == layer.material if l.material and layer.material else
-                                            abs(l.a / layer.a - 1) < 0.02)]
-            if twin:
-                target.a = float(twin[0]["a"])
-            search = out                                 # the full order: hidden lattices show in weak harmonics
-            try:
-                found = search_layer(image, search, layer.name, peaks=peaks, top=1, max_order=max_order)
-                if found and found[0]["score"] > 0:
-                    # local refinement of angle and lattice constant around the best angle (the moire of small
-                    # twists is very sensitive to the lattice constant)
-                    a0, t0 = target.a, found[0]["angle"]
-                    span = 0.0 if twin else 0.03
-                    local = search_layer(image, search, layer.name, peaks=peaks, top=1, max_order=max_order,
-                                         angles=t0 + np.arange(-0.6, 0.601, 0.05),
-                                         a_values=a0 * (1 + np.arange(-span, span + 1e-9, 0.0025)) if span else None)
-                    if local and local[0]["score"] >= found[0]["score"]:
-                        found = local
-            except ValueError:
-                continue
-            if found and found[0]["score"] > 0:
-                target.angle = float(found[0]["angle"])
-                target.a = float(found[0]["a"])
-                entry.update(method="moire search", angle=target.angle, a=target.a, score=found[0]["score"],
-                             peaks=found[0]["explained"])
+            twin_a = same_material_constant(layer.name, {n: h for n, h in chosen.items() if h is not None})
+            alt = moire_search(layer.name, out, twin_a)
+            if alt is not None:
+                t = out.layer(layer.name)
+                t.a, t.angle = alt["a"], alt["angle"]
+                entry.update(method="moire search", a=t.a, angle=t.angle, score=alt["score"], peaks=alt["explained"])
     final = out.copy()
     final.order = max_order
     explained = _explained(final, P, weight, tol, max_order)

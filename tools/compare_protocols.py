@@ -148,41 +148,68 @@ def run(args):
     print(f"wrote {args.out} ({len(rows)} images)")
 
 
-def summary(paths):
-    rows = []
+PROTOCOLS = {"network_only": "network estimate only", "network": "network + refinement (paper)",
+             "peaks_start": "start from the peaks only", "peaks": "peaks + refinement (no network)"}
+
+
+def _main_layers(row, reference):
+    """Untied layers with at least 10 % of the amplitude of the reference in the truth (the others are faint)."""
+    layers = {l["name"]: l for l in row["truth"]["layers"]}
+    a_ref = layers[reference].get("amplitude", 1.0)
+    return [n for n, l in layers.items() if "tie" not in l and l.get("amplitude", 0.0) >= 0.1 * a_ref]
+
+
+def _ok(e, names, da=0.5, dg=0.2):
+    return all(abs(e["a_pct"][n]) < da and abs(e["angle_deg"][n]) < dg for n in names if n in e["a_pct"])
+
+
+def summary(paths, markdown=False):
+    """Table of the protocols per system and image set: success on the main lattices, errors per lattice."""
+    groups = {}
     for path in sorted(paths):
         d = json.load(open(path))
-        for r in d["rows"]:
-            rows.append(dict(r, system=d["system"], images=d["images"]))
-    groups = sorted({(r["system"], r["images"]) for r in rows})
-    head = (f"{'system':14s} {'images':6s} {'n':>3s} | {'protocol':8s} {'geometry ok':>11s} {'|da| %':>7s} "
-            f"{'|dangle|':>8s} {'|dA/A|':>7s} {'|d bA|':>7s} {'|dg/g|':>7s} {'|dz|':>6s} {'corr':>6s} {'s':>5s}")
-    print(head)
-    print("-" * len(head))
-    for system, images in groups:
-        sel = [r for r in rows if r["system"] == system and r["images"] == images and "failed" not in r]
-        failed = sum(1 for r in rows if r["system"] == system and r["images"] == images and "failed" in r)
-        for proto in ("network_only", "network", "peaks_start", "peaks"):
-            es = [r[proto] for r in sel if proto in r]
+        if os.path.basename(path).startswith("pilot"):
+            continue
+        g = groups.setdefault((d["system"], d["images"]), {"reference": d["reference"], "rows": []})
+        g["rows"] += d["rows"]
+    for (system, images), g in sorted(groups.items()):
+        rows = [r for r in g["rows"] if "failed" not in r]
+        failed = len(g["rows"]) - len(rows)
+        print(f"\n### {system}, {images} images ({len(rows)} images" + (f", {failed} failed" if failed else "") + ")")
+        if not rows:
+            continue
+        layers = list(rows[0]["network"]["a_pct"])
+        print("| protocol | geometry ok (main lattices) | " + " | ".join(f"{n}: median a err, angle err (ok)"
+                                                              for n in layers)
+              + " | beta A | gamma | z (A) | corr | time (s) |")
+        print("|---" * (len(layers) + 7) + "|")
+        for proto, label in PROTOCOLS.items():
+            es = [(r, r[proto]) for r in rows if proto in r]
             if not es:
                 continue
-            med = lambda f: float(np.median([f(e) for e in es]))      # noqa: E731
-            ok = sum(e["geometry_ok"] for e in es)
-            amp = lambda e: max([abs(v) for v in e["amp_log"].values()] or [0.0])  # noqa: E731
-            line = (f"{system:14s} {images:6s} {len(sel):3d} | {proto:8s} {ok:4d}/{len(es):<3d} ({100 * ok / len(es):3.0f}%) "
-                    f"{med(lambda e: max(abs(v) for v in e['a_pct'].values())):7.3f} "
-                    f"{med(lambda e: max(abs(v) for v in e['angle_deg'].values())):8.3f} "
-                    f"{100 * med(lambda e: math.expm1(amp(e))):6.1f}% "
-                    f"{100 * med(lambda e: math.expm1(abs(e['betaA_log']))):6.1f}% "
-                    f"{100 * med(lambda e: math.expm1(abs(e['gamma_log']))):6.1f}% "
-                    f"{med(lambda e: abs(e['z'])):6.2f}")
-            if "corr" in es[0]:
-                line += f" {med(lambda e: e['corr']):6.3f} {med(lambda e: e['seconds']):5.0f}"
-            print(line)
-        if failed:
-            print(f"{'':14s} {'':6s}     | {failed} image(s) failed")
-    print("\ngeometry ok: every lattice constant within 0.5 % and every angle within 0.2 deg of the truth; the other "
-          "columns are medians of the largest error per image (amplitude ratios A_l/A_ref, beta A_ref, gamma relative)")
+            ok = sum(_ok(e, _main_layers(r, g["reference"])) for r, e in es)
+            cells = [label, f"{ok}/{len(es)}"]
+            for n in layers:
+                da = np.median([abs(e["a_pct"][n]) for _, e in es])
+                dg = np.median([abs(e["angle_deg"][n]) for _, e in es])
+                okn = sum(abs(e["a_pct"][n]) < 0.5 and abs(e["angle_deg"][n]) < 0.2 for _, e in es)
+                cells.append(f"{da:.2f} %, {dg:.2f}° ({okn}/{len(es)})")
+            cells.append(f"{100 * np.median([math.expm1(abs(e['betaA_log'])) for _, e in es]):.0f} %")
+            cells.append(f"{100 * np.median([math.expm1(abs(e['gamma_log'])) for _, e in es]):.0f} %")
+            cells.append(f"{np.median([abs(e['z']) for _, e in es]):.2f}")
+            cells.append(f"{np.median([e['corr'] for _, e in es]):.3f}" if "corr" in es[0][1] else "")
+            cells.append(f"{np.median([e['seconds'] for _, e in es]):.0f}" if "seconds" in es[0][1] else "")
+            print("| " + " | ".join(cells) + " |")
+        starts = [r["peaks_start"].get("methods", {}) for r in rows if "peaks_start" in r]
+        if starts:
+            print("\nstart from the peaks, per lattice: " + "; ".join(
+                f"{n}: " + ", ".join(f"{m} {sum(1 for s in starts if s.get(n) == m)}" for m in
+                                     ("peaks", "moire search", "kept") if any(s.get(n) == m for s in starts))
+                for n in starts[0]))
+    print("\ngeometry ok: lattice constants within 0.5 % and angles within 0.2 deg of the truth, for every lattice "
+          "with at least 10 % of the amplitude of the reference; per lattice: median absolute errors and the number "
+          "of images within these limits; beta A (gauge-free), gamma: median relative errors; corr: real-space "
+          "correlation of the final reconstruction with the image.")
 
 
 def main(argv=None):

@@ -10,7 +10,7 @@ import numpy as np
 import panel as pn
 
 from ...analysis import assign_peaks, find_peaks, fourier_power, level
-from ...heterostructure import Heterostructure, Layer
+from ...heterostructure import ANGLE_PERIOD, Heterostructure, Layer
 from ...io import SCAN_EXTENSIONS, ScanFile, open_scan
 from .. import settings
 from ..help import info, tip
@@ -592,7 +592,9 @@ class ResultsTab:
             return
         system = result.system()
         system.drift = None
-        system.shifts = None
+        system.shifts = None                               # without the registry, equivalent angles are equal:
+        for layer in system.layers:                        # show them in [0, period)
+            layer.angle = layer.angle % ANGLE_PERIOD.get(layer.lattice_type, 360.0)
         self.state.set_system(system, size=float(result.grid.size), pixels=int(result.grid.n))
         self.page.app.show_page("Explore")
 

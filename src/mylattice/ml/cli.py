@@ -473,6 +473,53 @@ def cmd_noise_sweep(args):
                 iterations=args.iterations, device=args.device, out_dir=args.out, log=lambda m: print(m, flush=True))
 
 
+def cmd_cluster(args):
+    """Training on a computer cluster (SSH + Slurm); no PyTorch needed on this computer."""
+    import yaml
+    from . import cluster
+    profiles = cluster.load_profiles()
+    action = args.action
+
+    def job_by(name):
+        jobs = cluster.list_jobs()
+        match = [j for j in jobs if name in (j.id, j.name)]
+        if not match:
+            raise ValueError(f"no job {name!r}; jobs: {', '.join(j.name for j in jobs) or 'none'}")
+        return match[0]
+    if action == "profiles":
+        print(f"profiles (edit {cluster.profiles_path()}):")
+        for name, p in profiles.items():
+            print(f"  {name:16s} {p['host']:24s} {p.get('description', '')}")
+    elif action == "test":
+        print(cluster.SSH.from_profile(profiles[args.target]).test())
+    elif action == "setup":
+        cluster.setup_environment(profiles[args.target])
+    elif action == "submit":
+        if not args.config:
+            raise ValueError("give the network config: cluster submit PROFILE --config my_network.yaml")
+        with open(args.config) as f:
+            raw = yaml.safe_load(f)
+        bench = dict(cluster.jobs.PILOT_BENCH) if args.pilot else None
+        cluster.submit(raw, profiles[args.target], calibrate=not args.no_calibration, bench=bench,
+                       eval_n=1024 if args.pilot else 8192)
+    elif action == "status":
+        jobs = [job_by(args.target)] if args.target else cluster.list_jobs()
+        for job in jobs:
+            if not job.state or not job.state.startswith(("done", "cancelled")):
+                try:
+                    cluster.refresh(job, profiles)
+                except Exception as err:
+                    print(f"  {job.name}: could not refresh ({err})")
+            pr = job.progress or {}
+            step = f"step {pr.get('step')}/{pr.get('steps')}" if pr.get("step") is not None else ""
+            print(f"  {job.name:24s} {job.where:8s} {job.state:28s} {step}")
+    elif action == "fetch":
+        print(cluster.fetch(job_by(args.target), profiles))
+    elif action == "cancel":
+        cluster.cancel(job_by(args.target), profiles)
+        print("cancelled")
+
+
 def cmd_refine(args):
     from .infer import run_inference
     run_inference(args, use_network=False)
@@ -634,6 +681,15 @@ def main(argv=None):
     p.add_argument("--device", default="cpu")
     p.add_argument("--out", default="noise_sweep")
     p.set_defaults(func=cmd_noise_sweep)
+
+    p = sub.add_parser("cluster", help="train on a computer cluster (SSH + Slurm): profiles | test | setup | "
+                                      "submit | status | fetch | cancel")
+    p.add_argument("action", choices=["profiles", "test", "setup", "submit", "status", "fetch", "cancel"])
+    p.add_argument("target", nargs="?", help="profile name (test, setup, submit) or job name (status, fetch, cancel)")
+    p.add_argument("--config", help="submit: network config (YAML, e.g. from init-config or the GUI)")
+    p.add_argument("--no-calibration", action="store_true", help="submit: train only (no refinement calibration)")
+    p.add_argument("--pilot", action="store_true", help="submit: small calibration (test of the chain)")
+    p.set_defaults(func=cmd_cluster)
 
     for name, func, helptext in (("refine", cmd_refine, "fit an experimental image starting from a manual fit"),
                                  ("infer", cmd_infer, "NN prediction (+ refinement) of an experimental image")):

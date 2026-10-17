@@ -22,7 +22,8 @@ PRESETS = {
     "standard": {"steps": 100000, "model": "base", "description": "the networks of the paper (several hours on a GPU)"},
     "quick": {"steps": 30000, "model": "small", "description": "a smaller network, about four times faster to train "
                                                               "and somewhat less accurate"},
-    "pilot": {"steps": 2000, "model": "small", "description": "a test of the training chain (minutes; not accurate)"},
+    "pilot": {"steps": 5000, "model": "small", "description": "a test of the training chain (about 5 minutes on a "
+                                                            "GPU; not accurate)"},
 }
 
 

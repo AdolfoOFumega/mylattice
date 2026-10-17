@@ -24,8 +24,9 @@ from test_analysis import _write_sxm  # noqa: E402
 
 @pytest.fixture
 def app(tmp_path, monkeypatch):
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))       # keep the user's GUI settings untouched
-    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    import platformdirs                                                    # keep the user's GUI settings untouched
+    monkeypatch.setattr(platformdirs, "user_config_dir", lambda *a, **k: str(tmp_path / "config"))
+    monkeypatch.setattr(platformdirs, "user_data_dir", lambda *a, **k: str(tmp_path / "data"))
     return App()
 
 

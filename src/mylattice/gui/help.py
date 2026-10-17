@@ -139,6 +139,8 @@ TOOLTIPS = {
     "train_angle": "Prior range of the angles around your system (degrees); 0 = the full period (any orientation).",
     "train_calibrate": "After training, calibrate the uncertainties of the refinement on synthetic test images (a "
                        "few CPU hours on the cluster; needed for calibrated 68 % intervals).",
+    "train_config_yaml": "Download the configuration of the network (YAML): train it yourself with `mylattice-ml "
+                         "train` or `mylattice-ml cluster submit`, or keep it with your data.",
     "train_submit": "Write the configuration of the network and submit the training to the cluster (or start it on "
                     "this computer).",
     "train_jobs": "Your trainings: state, progress and messages. Results are downloaded into your networks folder.",

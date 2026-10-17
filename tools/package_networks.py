@@ -40,9 +40,10 @@ def main():
     parser.add_argument("--readme", help="README file copied into the release")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
-    manifest = {"description": "Trained networks of the paper 'High-order moire modulations in van der Waals "
-                               "heterostructures' (mylattice.ml). Unpack into examples/paper/ml/ of the mylattice "
-                               "repository; see docs/ml_inference.md.", "networks": []}
+    manifest = {"description": "Trained networks of the paper 'Machine-learning inference of high-order moire "
+                               "modulations in van der Waals heterostructures' (mylattice.ml). Unpack into "
+                               "examples/paper/ml/ of the mylattice repository; see docs/ml_inference.md.",
+                "networks": []}
     for entry in args.entries:
         name, _, rest = entry.partition("=")
         config, _, checkpoint = rest.rpartition(":")

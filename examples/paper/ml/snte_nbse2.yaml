@@ -1,6 +1,6 @@
 # Configuration used in the paper (mylattice.ml; see docs/ml_inference.md).
 # Step-1 network of SnTe on NbSe2 (Fig. 4): SnTe, NbSe2 and a CDW stripe, fifth order; image 256 px over 250 A.
-# In the paper the 3x1 CDW was then pinned along each NbSe2 direction (Supplementary Section S1).
+# In the paper the 3x1 CDW was then pinned along each NbSe2 direction.
 # Train:  mylattice-ml train <this file>          (GPU, a few hours; checkpoints in runs/<name>/ next to this file)
 # Infer:  mylattice-ml infer <this file> --image <your image> --out <folder>   (network + refinement, the
 #         protocol of the paper; --no-refine: network only; or use the GUI: mylattice-gui)

@@ -1,4 +1,4 @@
-# Trained networks of the paper "High-order moiré modulations in van der Waals heterostructures"
+# Trained networks of the paper "Machine-learning inference of high-order moiré modulations in van der Waals heterostructures"
 
 Networks of the machine-learning inference of mylattice (`mylattice.ml`): neural-network inference plus refinement.
 Unpack this folder anywhere and add it in the GUI (Inference -> Network) or set `MYLATTICE_NETWORKS` to it; or unpack
@@ -36,7 +36,7 @@ or with buttons: `mylattice-gui` (Inference -> Data, Network, Results).
 
 **SnTe.** The step-2 network `snte_nbse2_step2` was trained with the geometry of the step-1 network of an earlier
 model (independent weights per order). The exponential-law step-1 network `snte_nbse2` finds a twin solution of
-the weak NbSe₂ lattice on the paper image (Supplementary Section S1).
+the weak NbSe₂ lattice on the paper image (moiré twins, Supplementary Section S4).
 
 `manifest.json` lists the SHA-256 checksum, size, training steps and validation metrics of every network. Every
 `best.pt` contains the weights (exponential moving average), the training configuration, its fingerprint and the

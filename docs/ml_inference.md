@@ -122,7 +122,7 @@ What each network can be used for:
 6. **Optional: a second network for the image (step 2).** A network trained for the image at hand, with the
    geometry pinned to ±3σ of the network estimate, gives network posteriors (calibrated on its own test set) for
    the amplitudes, β, γ and z, at the cost of ~30 min of GPU training per image. On the images of the paper it
-   gives the same results as the refinement within the uncertainties (Supplementary Section S6 of the paper).
+   gave the same results as the refinement within the uncertainties.
 
    ```bash
    mylattice-ml infer my_system_ml.yaml --image scan.sxm --no-refine --out step1

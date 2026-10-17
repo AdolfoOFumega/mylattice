@@ -1,5 +1,5 @@
 """
-Supplementary Section S4: the STM artifacts added to the synthetic training images of the neural networks.
+Supplementary Section S3: the STM artifacts added to the synthetic training images of the neural networks.
 
 A single triangular lattice (a = 6 A, orders 1-3, beta = 0.7, z = 1 A; 10 x 10 nm^2, 256 px, as the training
 images of the Fig. 1 network) with one artifact at a time, at the upper end of its training range, and all of

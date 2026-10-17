@@ -1,9 +1,9 @@
 """
-Supplementary Section S3: vacuum (tip-sample) decay of the Fourier components.
+Supplementary Section S2: vacuum (tip-sample) decay of the Fourier components.
 
 In the Tersoff-Hamann picture a Fourier component q of the surface density reaches the tip attenuated by
 D(q) = exp[-z (sqrt(4 kappa^2 + q^2) - 2 kappa)], kappa = 0.512 sqrt(phi) 1/A (phi: work function). mylattice
-applies D at the true wavevector of every harmonic. Here the single triangular lattice of Section S2 (a = 6 A,
+applies D at the true wavevector of every harmonic. Here the single triangular lattice of Section S1 (a = 6 A,
 orders 1-4, beta = 0.7) is shown for tip-sample distances z = 0, 1, 2 and 4 A: the high-order Bragg peaks fade from
 the outside in and the real-space maxima broaden. The ratio of every Bragg shell to the first one decays
 exponentially with z, faster for larger |G|.

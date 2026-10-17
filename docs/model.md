@@ -2,8 +2,8 @@
 
 mylattice describes the image of a van der Waals heterostructure as nonlinear combinations of plane waves of
 its primary lattices: atomic lattices, charge density waves (CDWs) and stripe orders. This page summarizes the
-model of the paper (*High-order moiré modulations in van der Waals heterostructures*). Equation numbers refer
-to the paper.
+model of the paper (*Machine-learning inference of high-order moiré modulations in van der Waals heterostructures*).
+Equation numbers refer to the paper.
 
 ## Primary lattices
 
@@ -12,7 +12,7 @@ lattice constant `a`, orientation `angle`). Its reciprocal vectors are defined b
 **b**ᵢ·**a**ⱼ = 2π δᵢⱼ. Its first-order wavevectors **g**₁ are the first shell of the reciprocal lattice:
 six vectors for a triangular or honeycomb lattice, ±**b**₁ for a stripe.
 
-Each lattice contributes a plane-wave field (Eq. 3)
+Each lattice contributes a plane-wave field (Eq. 1)
 
     φ_ℓ(r) = (A_ℓ / 2) Σ_{g₁} Σ_{τ ∈ basis} exp[i g₁·(r − τ)]
 
@@ -24,16 +24,16 @@ depends on:
 
 ## Higher orders
 
-A product of n fields contains the wavevectors **g**₁ + … + **g**ₙ (Eq. 2). Products of one lattice
-(*self* contributions S_n, Eq. 5) give its harmonics: the Bragg peaks of the higher Brillouin zones.
-Products of several lattices (*cross* contributions C_n, Eq. 6, with multinomial weights) give the moiré
-peaks **g**^I − **g**^II and all higher-order mixed peaks.
+The total field is Φ = Σ_ℓ φ_ℓ (Eq. 2). A product of n fields contains the wavevectors **g**₁ + … + **g**ₙ.
+Products of one lattice (*self* contributions S_n = Σ_ℓ φ_ℓⁿ, Eq. 3) give its harmonics: the Bragg peaks of
+the higher Brillouin zones. Products of several lattices (*cross* contributions C_n = Φⁿ − S_n, Eq. 3) give
+the moiré peaks **g**^I − **g**^II and all higher-order mixed peaks.
 
-The density up to order N (`order`) is (Eq. 7)
+The density up to order N (`order`) is (Eq. 5)
 
     φ(r) = Σ_{n=1..N} β^{n−1}/n! [S_n(r) + γ C_n(r)],
 
-the expansion of (Eq. 8)
+the expansion of the law (Eq. 4)
 
     φ(r) = γ F(Σ_ℓ φ_ℓ) + (1 − γ) Σ_ℓ F(φ_ℓ),    F(x) = (e^{βx} − 1)/β.
 
@@ -60,13 +60,13 @@ and add more peaks.
 ## Vacuum decay
 
 In the Tersoff–Hamann picture, a Fourier component **q** of the surface density reaches the tip attenuated
-by
+by (Supplementary Eq. S4)
 
     D(q) = exp[−z (√(4κ² + q²) − 2κ)],    κ = 0.512 √(φ/eV) Å⁻¹,
 
 where z (`z`) is an effective tip–sample distance and φ (`work_function`) the barrier height.
 - **Where it is applied.** mylattice applies D(q) at the true wavevector of every harmonic, using an exact
-  enumeration of the Fourier components of Eq. 7.
+  enumeration of the Fourier components of Eq. 5.
 - **What it does.** Moiré peaks (small q, built from large wavevectors) survive the decay much better than
   the atomic lattices. This is why atomic peaks fade faster with z than the moiré.
 - **z = 0** switches the decay off.

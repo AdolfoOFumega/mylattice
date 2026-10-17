@@ -64,4 +64,4 @@ low-level interface (`Lattice2D(lattice_type="none", a1=..., a2=..., basis=...)`
 [low_level_api.md](low_level_api.md)).
 
 **How do I cite mylattice?**
-See `CITATION.cff` and the paper *High-order moiré modulations in van der Waals heterostructures*.
+See `CITATION.cff` and the paper *Machine-learning inference of high-order moiré modulations in van der Waals heterostructures*.

@@ -1,7 +1,7 @@
 # Low-level interface
 
 The original interface of mylattice is still available. It builds the density with independent self and cross
-factors s_n, c_n for every order, which generalizes Eq. 7 of the paper, and writes text files for plotting
+factors s_n, c_n for every order, which generalizes Eq. 5 of the paper, and writes text files for plotting
 programs such as Veusz.
 
 ```python

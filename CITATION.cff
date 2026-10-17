@@ -12,7 +12,7 @@ authors:
     affiliation: "Department of Applied Physics, Aalto University"
 preferred-citation:
   type: article
-  title: "High-order moire modulations in van der Waals heterostructures"
+  title: "Machine-learning inference of high-order moire modulations in van der Waals heterostructures"
   authors:
     - family-names: Fumega
       given-names: Adolfo O.

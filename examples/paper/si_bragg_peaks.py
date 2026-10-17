@@ -1,5 +1,5 @@
 """
-Supplementary Section S2: the self harmonics of a single lattice are the Bragg peaks of the higher Brillouin zones.
+Supplementary Section S1: the self harmonics of a single lattice are the Bragg peaks of the higher Brillouin zones.
 
 A single triangular lattice (lattice I of Fig. 1, a = 6 A, A = 1) with the weights of Eq. (7), beta^(n-1)/n! with
 beta = 0.7, truncated at orders N = 1..4 (no vacuum decay). Every new order adds a complete hexagonal ring of

@@ -1,6 +1,6 @@
 # Calculations of the paper
 
-Scripts that reproduce the calculations of *High-order moiré modulations in van der Waals heterostructures*.
+Scripts that reproduce the calculations of *Machine-learning inference of high-order moiré modulations in van der Waals heterostructures*.
 Every script explains at the top what it computes, how long it takes and what it writes. Results go to
 `output/<name>/`. Run them from this folder after installing mylattice (`pip install .` in the repository
 folder).
@@ -11,9 +11,9 @@ folder).
 | `nibr2_hopg.py` | Fig. 3 | NiBr₂ on HOPG: inferred parameters, twist, moiré and stripe periods, reconstruction, every peak labelled | 2 s | – |
 | `snte_nbse2.py` | Fig. 4 | SnTe on NbSe₂ with the 3×1 CDW: parameters, reconstructions with and without the CDW | 2 s | – |
 | `tase2_hopg.py` | Fig. 5 | TaSe₂ on HOPG: the √3 ring as the third-order harmonic g(HOPG) − g(TaSe₂) − q(CDW), reconstruction | 2 s | – |
-| `si_bragg_peaks.py` | SI S2, Fig. S2 | self harmonics of a single lattice = Bragg peaks of the higher Brillouin zones | 3 s | – |
-| `si_vacuum_decay.py` | SI S3, Fig. S3 | vacuum decay of the harmonics for several tip–sample distances | 5 s | – |
-| `si_stm_artifacts.py` | SI S4, Figs. S4–S5 | the STM artifacts of the training images | 10 s | PyTorch |
+| `si_bragg_peaks.py` | SI S1, Fig. S1 | self harmonics of a single lattice = Bragg peaks of the higher Brillouin zones | 3 s | – |
+| `si_vacuum_decay.py` | SI S2, Fig. S2 | vacuum decay of the harmonics for several tip–sample distances | 5 s | – |
+| `si_stm_artifacts.py` | SI S3, Figs. S3–S4 | the STM artifacts of the training images | 10 s | PyTorch |
 | `ml/fig1_worked_example.py` | Fig. 2 | synthetic measurement of the Fig. 1 system with artifacts, analysed on a CPU | 1 min | PyTorch |
 | `mylattice-ml infer ml/<system>.yaml --image <scan>` | Figs. 2–5 | inference of an image: network estimate + refinement, with calibrated 68 % intervals | 1–3 min | PyTorch (CPU) |
 | `ml/run_two_step.sh` | SI | optional: a second network trained for an image (step 2 of earlier versions) | ~30 min | PyTorch, GPU |

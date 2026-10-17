@@ -1,0 +1,173 @@
+"""GUI (Panel) without a browser: pages, state changes, rendering, help on every control, server start."""
+import asyncio
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+import numpy as np
+import pytest
+
+pn = pytest.importorskip("panel")
+
+from mylattice import Layer  # noqa: E402
+from mylattice.examples import load_system  # noqa: E402
+from mylattice.gui.app import App  # noqa: E402
+from mylattice.gui.pages.inference import _w, system_of_network  # noqa: E402
+from mylattice.gui.workers import LatestOnly  # noqa: E402
+from mylattice.io import open_scan  # noqa: E402
+
+from test_analysis import _write_sxm  # noqa: E402
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))       # keep the user's GUI settings untouched
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    return App()
+
+
+def _widgets(obj, out):
+    """All widgets inside a Panel layout, with whether they carry a help text."""
+    if isinstance(obj, pn.widgets.Widget):
+        out.append(obj)
+        return
+    for child in getattr(obj, "objects", []) or []:
+        _widgets(child, out)
+    if isinstance(obj, pn.Card):
+        for child in obj.objects:
+            _widgets(child, out)
+
+
+def test_every_input_has_help(app):
+    widgets = []
+    for view in (app.system.view, app.explore.view, app.inference.view):
+        _widgets(view, widgets)
+    inputs = [w for w in widgets if not isinstance(w, (pn.widgets.TooltipIcon, pn.widgets.Player))
+              and not w.__class__.__module__.startswith("panel.widgets.indicators")
+              and w.__class__.__name__ not in ("Tabs", "Progress")]
+    missing = [f"{w.__class__.__name__} {getattr(w, 'name', '')}" for w in inputs
+               if not getattr(w, "_mylattice_help", None) and not getattr(w, "description", None)
+               and not w.name.startswith("A ")]
+    assert not missing, missing
+
+
+def test_static_render_and_harmonics(app):
+    s = app.state
+    r = app.explore.static_runner.run_now((s.system.copy(), s.size, s.pixels, False))
+    assert r["image"].shape == (s.pixels, s.pixels)
+    groups = app.explore.static_maps.fft.groups
+    assert {"g1 HOPG", "g1 NiBr2", "g2"} <= set(groups)
+    assert len(groups["g1 NiBr2"][0].data["x"]) == 6                    # +-q of the three first-order peaks
+    assert len(app.explore.table.object) > 10
+
+
+def test_explore_angle_updates_system_and_editors(app):
+    app.explore.angle_widgets["HOPG"].value = 15.0
+    assert app.state.system.layer("HOPG").angle == 15.0
+    editor = next(e for e in app.system.editors if e.value("name") == "HOPG")
+    assert editor.value("angle") == 15.0
+
+
+def test_dynamic_slider_does_not_change_the_system_until_applied(app):
+    name = _w(app.explore.dyn_layer).value
+    before = app.state.system.layer(name).angle
+    _w(app.explore.dyn_angle).value = before + 2.0
+    assert app.state.system.layer(name).angle == before
+    app.explore._on_dyn_apply(None)
+    assert app.state.system.layer(name).angle == pytest.approx(before + 2.0)
+
+
+def test_presets_and_layer_editors_round_trip(app):
+    page = app.system
+    _w(page.preset).value = "tase2_hopg"
+    page._on_preset(None)
+    s = app.state
+    assert s.size == pytest.approx(104.4) and [l.name for l in s.system.layers] == ["HOPG", "TaSe2", "CDW"]
+    built = page.build()
+    np.testing.assert_allclose(built.geometry("CDW"), s.system.geometry("CDW"))
+    page.add_editor(Layer.stripe(30.0, angle=10.0, amplitude=0.1, name="stripe"))
+    assert [l.name for l in s.system.layers] == ["HOPG", "TaSe2", "CDW", "stripe"]
+    page.remove_editor(page.editors[-1])
+    assert len(s.system.layers) == 3
+
+
+def test_three_by_one_stripe_superstructure(app):
+    nb = Layer.from_material("NbSe2", angle=10.0)
+    system, _ = load_system("snte_nbse2")
+    system.layers = [system.layers[0], nb, Layer.superstructure(nb, scale=3 * np.sqrt(3) / 2, rotation=30.0,
+                                                                lattice_type="stripe", name="CDW")]
+    app.state.set_system(system)
+    editor = app.system.editors[-1]
+    assert editor.value("kind").startswith("n × 1") and editor.value("n_stripe") == 3
+    rebuilt = app.system.build()
+    np.testing.assert_allclose(rebuilt.geometry("CDW"), system.geometry("CDW"))
+
+
+def test_latest_only_drops_intermediate_requests():
+    applied = []
+
+    def slow(x):
+        time.sleep(0.05)
+        return x
+    runner = LatestOnly(slow, applied.append)
+
+    async def main():
+        for i in range(10):
+            runner.submit(i)
+            await asyncio.sleep(0.001)
+        while runner._running:
+            await asyncio.sleep(0.02)
+    asyncio.run(main())
+    assert applied[-1] == 9 and len(applied) <= 4
+
+
+def test_data_tab_with_a_synthetic_scan_and_a_file(app, tmp_path):
+    data = app.inference.data
+    data._on_example(None)
+    assert app.state.image is not None and app.state.image.shape == (app.state.pixels, app.state.pixels)
+    assert data.fft.groups                                               # harmonics of the system circled
+    rng = np.random.default_rng(0)
+    z = rng.normal(size=(32, 32))
+    path = tmp_path / "scan.sxm"
+    _write_sxm(str(path), [("Z", (z, z[:, ::-1]))], 32, 32, 3.0e-8, "up")
+    data.set_scan(open_scan(path.read_bytes(), filename="scan.sxm"))
+    assert _w(data.channel).value == "Z forward" and app.state.image.size[1] == pytest.approx(300.0)
+
+
+def test_network_tab_finds_networks_and_adopts_their_system(app, tmp_path):
+    from test_library_layer import _fake_network, nibr2
+    _fake_network(tmp_path / "nets", nibr2(), size=100.0, name="nibr2_net")
+    tab = app.inference.network
+    _w(tab.folders).value = str(tmp_path / "nets")
+    tab.scan()
+    assert [i.name for i in tab.infos] == ["nibr2_net"]
+    assert "fits your scan and system" in tab.overview.object.columns
+    adopted = system_of_network(tab.infos[0])
+    assert [l.lattice_type for l in adopted.layers] == ["honeycomb", "triangular", "stripe"]
+    tab._on_adopt(None)
+    assert app.state.size == pytest.approx(100.0)
+
+
+def test_server_starts():
+    with socket.socket() as s:
+        s.bind(("localhost", 0))
+        port = s.getsockname()[1]
+    env = dict(os.environ, PYTHONPATH=os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+    proc = subprocess.Popen([sys.executable, "-m", "mylattice.gui", "--no-browser", "--port", str(port)], env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    try:
+        for _ in range(120):
+            try:
+                html = urllib.request.urlopen(f"http://localhost:{port}/mylattice", timeout=5).read().decode()
+                break
+            except Exception:
+                time.sleep(0.5)
+        else:
+            pytest.fail("the GUI server did not start")
+        assert "mylattice" in html
+    finally:
+        proc.terminate()
+        proc.wait(10)

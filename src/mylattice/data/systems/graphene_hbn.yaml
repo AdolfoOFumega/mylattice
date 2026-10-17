@@ -1,0 +1,7 @@
+# Graphene aligned on hBN (1.8 % mismatch): moire period of about 14 nm
+name: graphene/hBN
+layers:
+- {name: graphene, material: graphene, type: honeycomb, a: 2.461, angle: 0.0, amplitude: 1.0}
+- {name: hBN, material: hBN, type: honeycomb, a: 2.504, angle: 0.0, amplitude: 0.4}
+model: {order: 3, beta: 1.0, gamma: 1.0, z: 2.0, work_function: 4.5}
+image: {size: 400.0, pixels: 512}

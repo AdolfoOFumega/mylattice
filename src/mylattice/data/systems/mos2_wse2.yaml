@@ -1,0 +1,7 @@
+# MoS2 on WSe2 (3.7 % mismatch), aligned: moire period of about 8.6 nm
+name: MoS2/WSe2
+layers:
+- {name: MoS2, material: MoS2, type: triangular, a: 3.16, angle: 0.0, amplitude: 1.0}
+- {name: WSe2, material: WSe2, type: triangular, a: 3.28, angle: 0.0, amplitude: 0.5}
+model: {order: 3, beta: 1.0, gamma: 1.0, z: 2.0, work_function: 4.5}
+image: {size: 300.0, pixels: 384}

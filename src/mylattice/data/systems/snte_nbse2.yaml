@@ -1,0 +1,9 @@
+# Relaxed bilayer SnTe on 2H-NbSe2 with a unidirectional CDW of the substrate (paper, Fig. 4; parameters of the
+# inference, lengths in the scale of the measured image)
+name: SnTe/NbSe2
+layers:
+- {name: SnTe, material: SnTe, type: rectangular, a: 4.3063, b: 4.4825, angle: 87.4466, amplitude: 1.0}
+- {name: NbSe2, material: NbSe2, type: triangular, a: 3.3562, angle: 100.9531, amplitude: 0.2026}
+- {name: CDW1Q, type: stripe, a: 8.8378, angle: 11.2928, amplitude: 0.02679}
+model: {order: 5, beta: 5.516, gamma: 0.4116, z: 1.914, work_function: 4.5}
+image: {size: 250.0, pixels: 256}

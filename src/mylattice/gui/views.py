@@ -1,0 +1,214 @@
+"""Bokeh image panels of the GUI: real-space maps and Fourier power with toggleable harmonic circles."""
+import functools
+
+import numpy as np
+import panel as pn
+from bokeh.models import ColumnDataSource, HoverTool, LinearColorMapper
+from bokeh.plotting import figure
+
+from ..plotting import LAYER_COLORS, ORDER_COLORS, fft_crop, fft_limits, image_limits
+from .palettes import palette
+
+EMPTY_CIRCLES = {"x": [], "y": [], "label": [], "q": [], "period": [], "amp": [], "kind": []}
+
+
+def locked(method):
+    """
+    Run a method that changes the Bokeh models under the lock of the document: in a server session the change is
+    put on the next tick of the document (Panel runs widget callbacks without the lock); nested calls and calls
+    without a session (notebooks, tests) run at once.
+    """
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        doc = pn.state.curdoc
+        if getattr(self, "_locked_run", False) or doc is None or getattr(doc, "session_context", None) is None:
+            return method(self, *args, **kwargs)
+
+        def run():
+            self._locked_run = True
+            try:
+                method(self, *args, **kwargs)
+            finally:
+                self._locked_run = False
+        try:
+            doc.add_next_tick_callback(run)
+        except (AttributeError, RuntimeError, ValueError):
+            pass                                            # the page was closed
+    return wrapper
+
+
+class MapView:
+    """
+    One map: a real-space image (kind 'real', axes in Angstrom) or a Fourier power map (kind 'fft', 1/Angstrom),
+    with groups of open circles (harmonics) and crosses (measured peaks). Update with set_image / set_circles.
+    """
+
+    def __init__(self, title="", kind="real", cmap="Blues_r", width=430, height=430):
+        self.kind = kind
+        self.source = ColumnDataSource({"image": [np.zeros((2, 2), dtype=np.float32)], "x": [0.0], "y": [0.0],
+                                        "dw": [1.0], "dh": [1.0]})
+        self.mapper = LinearColorMapper(palette=palette(cmap), low=0.0, high=1.0)
+        self.fig = figure(title=title, width=width, height=height, match_aspect=True,
+                          tools="pan,wheel_zoom,box_zoom,reset,save", toolbar_location="above",
+                          x_axis_label="x (Å)" if kind == "real" else "kx (1/Å)",
+                          y_axis_label="y (Å)" if kind == "real" else "ky (1/Å)")
+        self.fig.image(image="image", x="x", y="y", dw="dw", dh="dh", source=self.source, color_mapper=self.mapper)
+        self.fig.title.text_font_size = "11pt"
+        self.fig.grid.visible = False
+        self.fig.outline_line_color = "black"
+        self.fig.outline_line_width = 1.5
+        self.groups = {}                  # label -> (source, renderer)
+        self.hover = HoverTool(renderers=[], tooltips=[("", "@label"), ("kind", "@kind"), ("|q|", "@q{0.000} 1/Å"),
+                                                       ("period", "@period{0.00} Å"), ("amplitude", "@amp{0.0000}")])
+        self.fig.add_tools(self.hover)
+        self.marks = ColumnDataSource({"x": [], "y": []})
+        self.mark_renderer = self.fig.scatter("x", "y", source=self.marks, marker="x", size=7, color="#ff7f0e",
+                                              line_width=1.6)
+        self.box = ColumnDataSource({"x": [], "y": [], "w": [], "h": []})
+        self.fig.rect("x", "y", "w", "h", source=self.box, fill_alpha=0.0, line_color="#e8202a", line_width=2,
+                      line_dash="dashed")
+        self._circles_visible = True
+        self._hidden_orders = set()
+
+    # .................................................................................... image
+    @locked
+    def set_image(self, data, extent, limits=None):
+        """data: 2-D array with row 0 at the bottom; extent (x0, x1, y0, y1); limits (low, high) of the colours."""
+        data = np.asarray(data, dtype=np.float32)
+        x0, x1, y0, y1 = (float(v) for v in extent)
+        self.source.data = {"image": [data], "x": [x0], "y": [y0], "dw": [x1 - x0], "dh": [y1 - y0]}
+        if limits is None:
+            limits = image_limits(data)
+        self.mapper.low, self.mapper.high = float(limits[0]), float(max(limits[1], limits[0] + 1e-12))
+
+    @locked
+    def set_real(self, data, dx):
+        """Real-space map of pixel size dx, centred on 0 (contrast: 0.5-99.5 percentiles)."""
+        ny, nx = data.shape
+        self.set_image(data, (-nx * dx / 2, nx * dx / 2, -ny * dx / 2, ny * dx / 2))
+
+    @locked
+    def set_fft(self, log_power, kx, ky, kmax, contrast=(55.0, 99.95)):
+        """Log Fourier power shown in |kx|, |ky| <= kmax."""
+        crop, kxs, kys = fft_crop(np.asarray(log_power), np.asarray(kx), np.asarray(ky), kmax)
+        if crop.size == 0:
+            return
+        dk = (kxs[-1] - kxs[0]) / max(len(kxs) - 1, 1)
+        self.set_image(crop, (kxs[0] - dk / 2, kxs[-1] + dk / 2, kys[0] - dk / 2, kys[-1] + dk / 2),
+                       fft_limits(crop, contrast))
+        self.fig.x_range.start, self.fig.x_range.end = -kmax, kmax
+        self.fig.y_range.start, self.fig.y_range.end = -kmax, kmax
+
+    @locked
+    def set_cmap(self, name):
+        self.mapper.palette = palette(name)
+
+    # .................................................................................... circles
+    @locked
+    def set_circles(self, groups):
+        """groups: {label: dict(x, y, color, label, q, period, amp, kind)} (lists); missing labels are emptied."""
+        for label, data in groups.items():
+            if label not in self.groups:
+                source = ColumnDataSource(dict(EMPTY_CIRCLES))
+                renderer = self.fig.scatter("x", "y", source=source, marker="circle", size=13, fill_alpha=0.0,
+                                            line_color=data["color"], line_width=1.8, legend_label=label)
+                self.groups[label] = (source, renderer)
+                self.hover.renderers = list(self.hover.renderers) + [renderer]
+                self.fig.legend.click_policy = "hide"
+                self.fig.legend.label_text_font_size = "8pt"
+                self.fig.legend.background_fill_alpha = 0.6
+                self.fig.legend.location = "top_right"
+                self.fig.legend.spacing = 0
+                self.fig.legend.padding = 4
+            source, renderer = self.groups[label]
+            source.data = {k: list(data[k]) for k in EMPTY_CIRCLES}
+            renderer.glyph.line_color = data["color"]
+        for label, (source, _) in self.groups.items():
+            if label not in groups:
+                source.data = dict(EMPTY_CIRCLES)
+        self._apply_visibility()
+
+    @locked
+    def show_circles(self, visible=True, hidden_orders=()):
+        self._circles_visible = bool(visible)
+        self._hidden_orders = set(hidden_orders)
+        self._apply_visibility()
+
+    def _apply_visibility(self):
+        for label, (_, renderer) in self.groups.items():
+            order = _order_of(label)
+            renderer.visible = self._circles_visible and order not in self._hidden_orders
+        if self.fig.legend:
+            self.fig.legend.visible = self._circles_visible and bool(self.groups)
+
+    @locked
+    def set_marks(self, x, y):
+        self.marks.data = {"x": list(x), "y": list(y)}
+
+    @locked
+    def set_title(self, text):
+        self.fig.title.text = text
+
+    @locked
+    def set_box(self, x=None, y=None, width=None, height=None):
+        """Dashed square (e.g. the field of view of a network); no arguments: remove it."""
+        if x is None:
+            self.box.data = {"x": [], "y": [], "w": [], "h": []}
+        else:
+            self.box.data = {"x": [float(x)], "y": [float(y)], "w": [float(width)], "h": [float(height or width)]}
+
+    @locked
+    def show_marks(self, visible=True):
+        self.mark_renderer.visible = bool(visible)
+
+
+def _order_of(label):
+    return 1 if label.startswith("g1") else int(label[1:].split()[0]) if label[1:].split()[0].isdigit() else 0
+
+
+def harmonic_groups(q, order, mask, amplitude, names, kmax, kinds=None, labels=None, min_amplitude=0.0,
+                    max_order=None):
+    """
+    Circle groups for MapView.set_circles from a list of harmonics given in a half plane: the peaks are drawn at
+    +-q, the first order coloured per layer ('g1 <layer>'), higher orders per order ('g2', 'g3', ...).
+    """
+    q = np.asarray(q, dtype=float).reshape(-1, 2)
+    order = np.asarray(order, dtype=int)
+    mask = np.asarray(mask, dtype=int)
+    amplitude = np.asarray(amplitude, dtype=float)
+    groups = {}
+    for i in range(len(q)):
+        o = int(order[i])
+        if amplitude[i] < min_amplitude or (max_order is not None and o > max_order) or o < 1:
+            continue
+        layers = [names[l] for l in range(len(names)) if mask[i] >> l & 1]
+        if o == 1 and len(layers) == 1:
+            label = f"g1 {layers[0]}"
+            color = LAYER_COLORS[names.index(layers[0]) % len(LAYER_COLORS)]
+        else:
+            label = f"g{o}"
+            color = ORDER_COLORS.get(o, "#7f7f7f")
+        kind = (kinds[i] if kinds is not None else ("cross" if len(layers) > 1 else "self harmonic" if o > 1 else
+                                                    "first order"))
+        text = labels[i] if labels is not None else f"{label}: " + " + ".join(layers)
+        qa = float(np.hypot(*q[i]))
+        g = groups.setdefault(label, {"x": [], "y": [], "label": [], "q": [], "period": [], "amp": [], "kind": [],
+                                      "color": color, "order": o})
+        for s in (1.0, -1.0):
+            x, y = s * q[i, 0], s * q[i, 1]
+            if abs(x) <= 0.98 * kmax and abs(y) <= 0.98 * kmax:
+                g["x"].append(float(x))
+                g["y"].append(float(y))
+                g["label"].append(text)
+                g["q"].append(qa)
+                g["period"].append(2 * np.pi / qa if qa > 0 else float("inf"))
+                g["amp"].append(float(amplitude[i]))
+                g["kind"].append(str(kind))
+    return dict(sorted(groups.items(), key=lambda kv: (kv[1]["order"], kv[0])))
+
+
+def system_groups(system, peaks, kmax, min_amplitude=0.01, max_order=None):
+    """Circle groups of the harmonics of a Heterostructure (peaks = Heterostructure.peaks())."""
+    names = [layer.name for layer in system.layers]
+    return harmonic_groups(peaks["q"], peaks["order"], peaks["lattice_mask"], peaks["amplitude"], names, kmax,
+                           kinds=list(peaks["kind"]), min_amplitude=min_amplitude, max_order=max_order)

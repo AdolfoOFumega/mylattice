@@ -1,0 +1,8 @@
+# 1T-TaSe2 on HOPG with its sqrt13 x sqrt13 star-of-David CDW (paper, Fig. 5; parameters of the inference)
+name: TaSe2/HOPG
+layers:
+- {name: HOPG, material: graphite, type: honeycomb, a: 2.4456, angle: 29.7855, amplitude: 0.4235}
+- {name: TaSe2, material: TaSe2-1T, type: triangular, a: 3.4665, angle: 28.8355, amplitude: 0.2279}
+- {name: CDW, superstructure_of: TaSe2, kind: sqrt13, type: triangular, amplitude: 1.0}
+model: {order: 4, beta: 1.073, gamma: 10.86, z: 6.503, work_function: 4.5}
+image: {size: 104.4, pixels: 256}

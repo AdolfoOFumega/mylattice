@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mylattice"
-version = "0.3.0"
+version = "0.4.0"
 description = "High-order moire modulations of van der Waals heterostructures: simulation and analysis of STM images"
 authors = [
   { name = "Adolfo O Fumega", email = "adolfoterofumega@gmail.com" }
 ]
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 keywords = ["moire", "STM", "van der Waals heterostructures", "Fourier analysis", "charge density waves"]
 classifiers = [
   "Programming Language :: Python :: 3",
@@ -32,14 +32,23 @@ Homepage = "https://github.com/AdolfoOFumega/mylattice"
 [project.optional-dependencies]
 # automatic fit (mylattice fit) and neural-network inference (mylattice-ml): PyTorch
 ml = ["torch>=2.1"]
-dev = ["pytest"]
+# interactive platform in the web browser (mylattice-gui)
+gui = ["panel>=1.5,<2", "bokeh>=3.4", "param>=2", "platformdirs>=3", "pandas"]
+# the tutorial notebook
+notebook = ["jupyterlab>=4", "ipykernel"]
+dev = ["pytest", "pytest-timeout", "nbmake"]
+all = ["mylattice[ml,gui,notebook]"]
 
 [project.scripts]
 mylattice = "mylattice.cli:main"
 mylattice-ml = "mylattice.ml.cli:main"
+mylattice-gui = "mylattice.gui.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+mylattice = ["data/systems/*.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

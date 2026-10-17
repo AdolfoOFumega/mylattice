@@ -1,0 +1,7 @@
+# Two triangular lattices twisted by 15 degrees: the system of Fig. 1 of the paper
+name: Fig. 1 bilayer
+layers:
+- {name: I, type: triangular, a: 6.0, angle: 0.0, amplitude: 1.0}
+- {name: II, type: triangular, a: 5.0, angle: 15.0, amplitude: 0.62}
+model: {order: 3, beta: 0.32, gamma: 1.0, z: 0.0, work_function: 4.5}
+image: {size: 100.0, pixels: 256}

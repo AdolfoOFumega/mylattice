@@ -24,4 +24,4 @@ __all__ = ["Layer", "Heterostructure", "Simulation", "HarmonicTable", "analysis"
            "Lattice2D", "MultiLattice", "HarmonicStructure", "Spectrum",
            "decay_constant", "exponential_coefficients", "vacuum_decay_factor", "density_fft"]
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

@@ -156,6 +156,19 @@ class PeakTable:
         return path
 
 
+def _background(smooth, size=21, large=400):
+    """Smooth background of a power map: median filter (size px) then Gaussian; on large maps the median is taken
+    on a 2x downsampled map (window size / 2), about 15 times faster with the same smooth result."""
+    ny, nx = smooth.shape
+    if max(ny, nx) <= large:
+        return ndimage.gaussian_filter(ndimage.median_filter(smooth, size=size, mode="nearest"), 3.0)
+    h, w = ny // 2 * 2, nx // 2 * 2
+    coarse = smooth[:h, :w].reshape(h // 2, 2, w // 2, 2).mean(axis=(1, 3))
+    med = ndimage.median_filter(coarse, size=size // 2 + 1, mode="nearest")
+    full = ndimage.zoom(med, (ny / med.shape[0], nx / med.shape[1]), order=1, mode="nearest")
+    return ndimage.gaussian_filter(full, 3.0)
+
+
 def find_peaks(image, snr=12.0, kmin=None, kmax=None, max_peaks=60, leveled=True, exclude_streak=True):
     """
     Peaks of the measured Fourier power that rise `snr` times above the local background.
@@ -187,7 +200,7 @@ def find_peaks(image, snr=12.0, kmin=None, kmax=None, max_peaks=60, leveled=True
     logp, kx, ky = fourier_power(data, dx, pad=2)
     power = np.exp(logp - logp.max())
     smooth = ndimage.gaussian_filter(power, 1.0)
-    background = ndimage.gaussian_filter(ndimage.median_filter(smooth, size=21, mode="nearest"), 3.0)
+    background = _background(smooth)
     ratio = smooth / np.maximum(background, 1e-300)
     local = smooth == ndimage.maximum_filter(smooth, size=7)
     KX, KY = np.meshgrid(kx, ky)

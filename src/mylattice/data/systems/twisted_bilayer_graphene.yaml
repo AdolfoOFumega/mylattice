@@ -1,0 +1,7 @@
+# Two graphene layers twisted by 1.1 degrees (magic angle): moire period of about 12.8 nm
+name: twisted bilayer graphene
+layers:
+- {name: top, material: graphene, type: honeycomb, a: 2.461, angle: 1.1, amplitude: 1.0}
+- {name: bottom, material: graphene, type: honeycomb, a: 2.461, angle: 0.0, amplitude: 0.5}
+model: {order: 3, beta: 1.0, gamma: 1.0, z: 2.0, work_function: 4.5}
+image: {size: 300.0, pixels: 512}

@@ -1,0 +1,9 @@
+# NiBr2 monolayer on HOPG with the stripe of its multiferroic order (paper, Fig. 3; parameters of the inference,
+# lengths in the scale of the measured image)
+name: NiBr2/HOPG
+layers:
+- {name: HOPG, material: graphite, type: honeycomb, a: 2.4183, angle: 11.1766, amplitude: 0.4549}
+- {name: NiBr2, material: NiBr2, type: triangular, a: 3.3595, angle: 6.6216, amplitude: 1.0}
+- {name: stripe, type: stripe, a: 26.561, angle: 64.4126, amplitude: 0.04806}
+model: {order: 3, beta: 5.990, gamma: 1.114, z: 4.069, work_function: 4.5}
+image: {size: 127.5, pixels: 256}

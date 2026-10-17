@@ -12,6 +12,9 @@ Functions
     fourier_power   logarithm of the windowed Fourier power, k in 1/Angstrom (radians, q = 2 pi / period)
     find_peaks      peaks of the measured Fourier power that stand out of the background
     assign_peaks    label every measured peak with the closest harmonic of a model (order, layers, kind)
+    search_layer    orientation of a lattice seen only through the moire
+    start_from_peaks  a starting system read off the peaks: lattice constants and angles of the visible lattices
+                    from their first-order peaks, hidden lattices by search_layer (before a refinement)
     compare         all of the above, with a figure and CSV tables
 """
 import csv
@@ -355,6 +358,244 @@ def search_layer(image, system, layer, angles=None, a_values=None, peaks=None, m
         if len(best) == top:
             break
     return best
+
+
+def _shells(system):
+    """{untied layer name: (n, 2) first-order wavevectors (+-) of the layer and of its superstructures}: a rotation
+    and scale of a layer transform the peaks of its superstructures in the same way."""
+    vectors = {l.name: np.asarray(lat.first_shell_neighbors, dtype=float).reshape(-1, 2)
+               for l, lat in zip(system.layers, system.lattices())}
+    root = {}
+    for layer in system.layers:
+        name = layer.name
+        while system.layer(name).tie is not None:
+            name = system.layer(name).tie["to"]
+        root[layer.name] = name
+    out = {l.name: [] for l in system.layers if l.tie is None}
+    for layer in system.layers:
+        out[root[layer.name]].append(vectors[layer.name])
+    return {k: np.concatenate(v) if v else np.zeros((0, 2)) for k, v in out.items()}
+
+
+def _family(G, s, delta, P, tol, kmax, streak=0.0):
+    """Measured peaks (rows of P, half plane) matching the vectors s R(delta) G: {peak index: (g, sign)}, and the
+    number of predicted vectors (one per +-pair) that can be detected: inside kmax and outside the band
+    |kx| <= streak that find_peaks leaves out (scan-line streak)."""
+    c, sn = np.cos(delta), np.sin(delta)
+    V = s * (G @ np.array([[c, sn], [-sn, c]]))
+    matched, expected = {}, 0
+    for g, v in zip(G, V):
+        if np.hypot(*v) > kmax or not (v[1] > 1e-12 or (abs(v[1]) <= 1e-12 and v[0] > 0)) or abs(v[0]) <= streak:
+            continue                                     # one of +-v (the half plane of the peak table)
+        expected += 1
+        d_plus, d_minus = np.hypot(*(P - v).T), np.hypot(*(P + v).T)
+        d = np.minimum(d_plus, d_minus)
+        k = int(np.argmin(d))
+        if d[k] <= tol and k not in matched:
+            matched[k] = (g, 1.0 if d_plus[k] <= d_minus[k] else -1.0)
+    return matched, expected
+
+
+def _explained(system, K, weight, tol, max_order=3, min_amplitude=0.01, by_order=False):
+    """Weighted fraction of the measured peaks K that a harmonic of the system explains (within tol). by_order:
+    each peak counts 1 / (lowest order of the harmonics that explain it), so that the strong peaks are expected
+    at low orders (this separates a lattice from its moire twins, which put the strong peaks at higher orders)."""
+    table = system.harmonics(min_amplitude=min_amplitude).filter(max_order=max_order)
+    H = table.q_vectors
+    if not len(H) or not len(K):
+        return 0.0
+    D = np.minimum(np.hypot(K[:, None, 0] - H[None, :, 0], K[:, None, 1] - H[None, :, 1]),
+                   np.hypot(K[:, None, 0] + H[None, :, 0], K[:, None, 1] + H[None, :, 1]))
+    if not by_order:
+        return float(weight[D.min(axis=1) <= tol].sum() / weight.sum())
+    order = np.array([r["order"] for r in table], dtype=float)
+    lowest = np.where(D <= tol, order[None, :], np.inf).min(axis=1)
+    credit = np.where(np.isfinite(lowest), 1.0 / np.maximum(lowest, 1.0), 0.0)
+    return float((weight * credit).sum() / weight.sum())
+
+
+def _hypotheses(G, P, qn, weight, resolution, rel_a, kmax, min_fraction, top=3):
+    """Rotations and scales of a layer (with its superstructures) that map its first-order vectors G onto a family
+    of measured peaks; the best `top`, most complete and tightest first."""
+    norms = np.hypot(*G.T)
+    found = {}
+    for k in np.argsort(-weight)[:40]:
+        for g, gn in zip(G, norms):
+            scale = qn[k] / gn
+            if abs(scale - 1) > rel_a:
+                continue
+            delta = np.arctan2(P[k, 1], P[k, 0]) - np.arctan2(g[1], g[0])
+            tol = max(1.5 * resolution, 0.008 * qn[k])
+            matched, expected = _family(G, scale, delta, P, tol, kmax, streak=2.5 * resolution)
+            if len(matched) < max(1, int(np.ceil(min_fraction * max(expected, 1) - 1e-9))):
+                continue
+            key = frozenset(matched)
+            if key in found:
+                continue
+            gc = np.array([complex(*g_) for g_, _ in matched.values()])
+            pc = np.array([sign * complex(*P[m]) for m, (_, sign) in matched.items()])
+            z = (pc * np.conj(gc)).sum() / (np.abs(gc) ** 2).sum()          # least squares p = s e^{i d} g
+            residual = float(np.sqrt(np.mean(np.abs(pc - z * gc) ** 2))) / resolution
+            found[key] = {"s": float(abs(z)), "delta": float(np.angle(z)), "n": len(matched), "expected": expected,
+                          "residual": residual, "weight": float(weight[list(matched)].sum()), "peaks": key}
+    ranked = sorted(found.values(), key=lambda h: (-h["n"] / max(h["expected"], 1), h["residual"], -h["weight"]))
+    return ranked[:top]
+
+
+def start_from_peaks(image, system, peaks=None, rel_a=0.08, snr=8.0, search_hidden=True, min_fraction=0.5):
+    """
+    A starting system for a refinement, read off the Fourier peaks of a measured image.
+
+    Visible lattices: for every untied layer whose first-order peaks (or those of its superstructures, e.g. a CDW)
+    are in the image, with |g1| within +-rel_a of the value of the system, the whole family of peaks is matched
+    with one rotation and scale, which give its lattice constant and orientation by least squares. Several
+    candidate families per layer are compared jointly: the combination that lets the model explain the most
+    measured peaks is kept (this separates the first-order peaks from nearby moire satellites and cross terms,
+    and the layers of nearly equal lattice constant, as graphene/hBN or twisted bilayers). Hidden lattices (no
+    first-order peaks): their orientation from the peaks they produce through the moire (search_layer), the visible
+    layers being already set. Amplitudes, beta, gamma and z are kept (the refinement fits them).
+
+    Parameters
+    ----------
+    image : STMImage
+    system : Heterostructure with the layers, approximate lattice constants (e.g. of the database) and amplitudes
+    peaks : PeakTable, optional (default: find_peaks(image, snr, kmax=1.3 |g1|))
+    rel_a : relative window of the lattice constants around the values of the system
+    snr : threshold of find_peaks
+    search_hidden : orient the hidden lattices with search_layer
+    min_fraction : smallest fraction of the first-order peaks of a lattice that must be found
+
+    Returns
+    -------
+    (Heterostructure, report): report is a list of dicts per untied layer {'layer', 'method' ('peaks',
+    'moire search' or 'kept'), 'a_start', 'a', 'angle_start', 'angle', 'peaks' (number used), 'score'} and the
+    weighted fraction of the measured peaks that the start explains is in report[i]['explained'].
+    """
+    import itertools
+    from .heterostructure import ANGLE_PERIOD
+    shells = _shells(system)
+    longest = max((float(np.hypot(*G.T).max()) for G in shells.values() if len(G)), default=0.0)
+    nyquist = np.pi / image.dx
+    kmax = float(min(0.98 * nyquist, 1.3 * longest * (1 + rel_a))) if longest else 0.98 * nyquist
+    if peaks is None:
+        peaks = find_peaks(image, snr=snr, kmax=kmax)
+    P = peaks.q_vectors
+    untied = [l for l in system.layers if l.tie is None]
+    report = {l.name: {"layer": l.name, "method": "kept", "a_start": l.a, "a": l.a, "angle_start": l.angle,
+                       "angle": l.angle, "peaks": 0, "score": None} for l in untied}
+    out = system.copy()
+    if not len(P):
+        return out, list(report.values())
+    weight = np.log(np.maximum(peaks["snr"], 1.0))
+    qn = np.hypot(*P.T)
+    tol = 2.5 * peaks.resolution
+    max_order = min(system.order, 3)
+    options = {}
+    for layer in untied:
+        G = shells[layer.name]
+        if len(G):
+            options[layer.name] = _hypotheses(G, P, qn, weight, peaks.resolution, rel_a, kmax, min_fraction)
+    names = [n for n in options if options[n]]
+
+    def apply(target_system, name, h):
+        layer, t = system.layer(name), target_system.layer(name)
+        period = ANGLE_PERIOD.get(layer.lattice_type, 360.0)
+        d = (np.degrees(h["delta"]) + period / 2) % period - period / 2      # the equivalent nearest the start
+        t.a = float(layer.a / h["s"])
+        if t.b is not None:
+            t.b = float(layer.b / h["s"])
+        t.angle = float(layer.angle + d)
+
+    amplitude = {l.name: l.amplitude for l in untied}
+    low = system.copy()
+    low.order = max_order                                # scoring with the strongest harmonics only (fast)
+
+    def same_kind(a, b):
+        la, lb = system.layer(a), system.layer(b)
+        return la.lattice_type == lb.lattice_type and (la.material == lb.material if la.material and lb.material
+                                                       else abs(la.a / lb.a - 1) < 0.02)
+
+    def symmetric_swap(combo):
+        """A family on a layer while a stronger layer of the same kind (twisted homobilayer) stays empty."""
+        chosen = dict(zip(names, combo))
+        for i in names:
+            for j in names:
+                if (i != j and chosen[i] is None and chosen[j] is not None and amplitude[i] > amplitude[j]
+                        and same_kind(i, j) and any(h["peaks"] == chosen[j]["peaks"] for h in options[i])):
+                    return True
+        return False
+
+    def score_of(combo):
+        """Explained peaks; then (beyond 2 %) closeness to the lattice constants of the system; then the stronger
+        peak families on the layers of larger amplitude."""
+        chosen = [(name, h) for name, h in zip(names, combo) if h is not None]
+        trial = low.copy()
+        for name, h in chosen:
+            apply(trial, name, h)
+        score = _explained(trial, P, weight, tol, max_order, by_order=True)
+        score -= 0.05 * sum(max(0.0, abs(h["s"] - 1) - 0.02) / rel_a for _, h in chosen)
+        pairs = [(a, b) for a, b in itertools.combinations(chosen, 2) if amplitude[a[0]] != amplitude[b[0]]]
+        if pairs:
+            strength = lambda h: h["weight"] / h["n"]  # noqa: E731
+            agree = sum((amplitude[a[0]] > amplitude[b[0]]) == (strength(a[1]) > strength(b[1])) for a, b in pairs)
+            score += 0.01 * agree / len(pairs)
+        return score
+
+    best, best_score = (), -np.inf
+    for combo in itertools.product(*[options[n] + [None] for n in names]):   # None: the layer is not visible
+        taken = [h["peaks"] for h in combo if h is not None]
+        if taken and sum(len(t) for t in taken) != len(frozenset().union(*taken)):
+            continue                                     # two layers on the same peaks
+        if symmetric_swap(combo):
+            continue
+        score = score_of(combo)
+        if score > best_score + 1e-12:
+            best, best_score = combo, score
+    for name, h in zip(names, best):
+        if h is None:
+            continue
+        apply(out, name, h)
+        report[name].update(method="peaks", a=out.layer(name).a, angle=out.layer(name).angle, peaks=h["n"],
+                            score=h["n"] / max(h["expected"], 1))
+    if search_hidden:
+        for layer in untied:
+            entry = report[layer.name]
+            if entry["method"] != "kept":
+                continue
+            target = out.layer(layer.name)
+            # a hidden layer of the same material as a visible one (twisted homobilayers): its measured constant
+            twin = [report[l.name] for l in untied if report[l.name]["method"] == "peaks" and l.lattice_type ==
+                    layer.lattice_type and (l.material == layer.material if l.material and layer.material else
+                                            abs(l.a / layer.a - 1) < 0.02)]
+            if twin:
+                target.a = float(twin[0]["a"])
+            search = out                                 # the full order: hidden lattices show in weak harmonics
+            try:
+                found = search_layer(image, search, layer.name, peaks=peaks, top=1, max_order=max_order)
+                if found and found[0]["score"] > 0:
+                    # local refinement of angle and lattice constant around the best angle (the moire of small
+                    # twists is very sensitive to the lattice constant)
+                    a0, t0 = target.a, found[0]["angle"]
+                    span = 0.0 if twin else 0.03
+                    local = search_layer(image, search, layer.name, peaks=peaks, top=1, max_order=max_order,
+                                         angles=t0 + np.arange(-0.6, 0.601, 0.05),
+                                         a_values=a0 * (1 + np.arange(-span, span + 1e-9, 0.0025)) if span else None)
+                    if local and local[0]["score"] >= found[0]["score"]:
+                        found = local
+            except ValueError:
+                continue
+            if found and found[0]["score"] > 0:
+                target.angle = float(found[0]["angle"])
+                target.a = float(found[0]["a"])
+                entry.update(method="moire search", angle=target.angle, a=target.a, score=found[0]["score"],
+                             peaks=found[0]["explained"])
+    final = out.copy()
+    final.order = max_order
+    explained = _explained(final, P, weight, tol, max_order)
+    rows = [report[l.name] for l in untied]
+    for r in rows:
+        r["explained"] = explained
+    return out, rows
 
 
 def default_kmax(sim, dx=None):

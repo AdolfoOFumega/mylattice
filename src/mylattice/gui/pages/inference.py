@@ -71,6 +71,13 @@ class DataTab:
         self.show_peaks = tip(pn.widgets.Checkbox(name="detect peaks", value=True, width=130), "data_peaks")
         self.snr = tip(pn.widgets.FloatSlider(name="peak threshold (S/N)", start=3, end=40, step=0.5, value=12,
                                               width=220), "data_snr")
+        self.from_peaks = tip(pn.widgets.Button(name="Set my system from these peaks", button_type="success",
+                                                width=250), "data_from_peaks")
+        self.from_peaks.on_click(self._on_from_peaks)
+        self.undo = tip(pn.widgets.Button(name="Undo", button_type="light", width=80, visible=False), "data_undo")
+        self.undo.on_click(self._on_undo)
+        self.start_report = pn.pane.Markdown("", sizing_mode="stretch_width")
+        self._previous = None
         self.meta = pn.pane.Markdown("_no scan loaded_", sizing_mode="stretch_width")
         self.error = pn.pane.Alert("", alert_type="danger", visible=False, sizing_mode="stretch_width")
         self.real = MapView("scan (levelled)", "real", state.cmap_stm, width=420, height=420)
@@ -97,6 +104,7 @@ class DataTab:
                              "parameters (nothing is fitted here) · × crosses: the peaks **detected** in the FFT of "
                              "the scan", styles={"color": "#555"}),
             pn.Row(self.overlay, self.show_peaks, self.snr),
+            pn.Row(self.from_peaks, self.undo), self.start_report,
             pn.Row(self.cx, self.cy, pn.pane.Markdown("the dashed square: region analysed by the chosen network",
                                                       styles={"color": "#777"})),
             pn.pane.Markdown("**Detected peaks** (found in the FFT of the scan alone) and the nearest harmonic of the "
@@ -105,6 +113,7 @@ class DataTab:
             self.match, self.assign, sizing_mode="stretch_width")
         self._levelled = None
         self.peak_runner = LatestOnly(self._detect, self._show_peaks, lambda err: self._show_error(f"peaks: {err}"))
+        self.start_runner = LatestOnly(self._start, self._started, self._start_failed)
 
     # .................................................................................... loading
     def _show_error(self, text):
@@ -265,6 +274,55 @@ class DataTab:
         self.fft.set_marks(np.r_[q[:, 0], -q[:, 0]], np.r_[q[:, 1], -q[:, 1]])
         self.assign.object = table
         self.match.object = text
+
+    # .................................................................................... system from the peaks
+    def _on_from_peaks(self, event):
+        if self.state.image is None:
+            self.start_report.object = "_load a scan first_"
+            return
+        self.from_peaks.disabled = True
+        self.start_report.object = "_reading the lattices off the peaks ..._"
+        self.start_runner.submit(self.state.image, self.state.system.copy(), float(_w(self.snr).value))
+
+    @staticmethod
+    def _start(image, system, snr):
+        from ...analysis import start_from_peaks
+        found, report = start_from_peaks(image, system, snr=snr)
+        return system, found, report
+
+    def _started(self, result):
+        before, found, report = result
+        self.from_peaks.disabled = False
+        self._previous = before
+        self.undo.visible = True
+        self.state.set_system(found, size=self.state.size, pixels=self.state.pixels)
+        lines = []
+        for r in report:
+            change = (f"a {r['a_start']:.4f} → {r['a']:.4f} Å, angle {r['angle_start']:.2f}° → {r['angle']:.2f}°")
+            if r["method"] == "peaks":
+                lines.append(f"- **{r['layer']}**: {change} (from {r['peaks']} of its first-order peaks)")
+            elif r["method"] == "moire search":
+                lines.append(f"- **{r['layer']}**: no first-order peaks; {change} from the moiré (the model then "
+                             f"explains {r['peaks']} peaks)")
+            else:
+                lines.append(f"- **{r['layer']}**: no peaks found, kept as it was")
+        explained = report[0]["explained"] if report else 0.0
+        lines.append(f"\nThe new system explains {100 * explained:.0f} % of the peak strength (orders up to 3). Check "
+                     f"the circles, then refine it (Network tab: *No network: refine my system*) or run a network. "
+                     f"Amplitudes, β, γ and z are unchanged: the refinement fits them.")
+        self.start_report.object = "\n".join(lines)
+
+    def _start_failed(self, err):
+        self.from_peaks.disabled = False
+        self.start_report.object = f"**could not read the lattices off the peaks:** {err}"
+
+    def _on_undo(self, event):
+        if self._previous is None:
+            return
+        self.state.set_system(self._previous, size=self.state.size, pixels=self.state.pixels)
+        self._previous = None
+        self.undo.visible = False
+        self.start_report.object = "_the previous system is back_"
 
     def center(self):
         return (float(_w(self.cx).value) * 10.0, float(_w(self.cy).value) * 10.0)

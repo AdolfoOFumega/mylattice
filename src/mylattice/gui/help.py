@@ -99,6 +99,11 @@ TOOLTIPS = {
                     "FFT of your scan: a check of the starting geometry, nothing is fitted (the scan rotation of the "
                     "instrument is not applied).",
     "data_snr": "Signal-to-noise threshold of the automatic peak detection in the FFT of the scan.",
+    "data_from_peaks": "Read the lattices off the detected peaks: the lattice constant and angle of every layer whose "
+                       "first-order peaks (or those of its CDW) are in the scan, and the orientation of hidden layers "
+                       "from the moire. Your layers, their types and approximate lattice constants (within 8 %) are "
+                       "kept as the starting point. Then refine (no network needed).",
+    "data_undo": "Go back to the system before 'Set my system from these peaks'.",
     "data_peaks": "Detect the peaks of the FFT of the scan alone (x: local maxima above the background) and list each "
                   "with the nearest predicted harmonic of the system of step 1 and its offset.",
     # ------------------------------------------------------------------ inference: network
@@ -190,12 +195,13 @@ SnTe/NbSe2 beta 5.5, gamma 0.41, z 1.9 A; TaSe2/HOPG beta 1.1, gamma ~11, z 6.5 
 **Load your scan.** Raw files (Createc .dat, Nanonis .sxm) keep their scan size and channels; for rendered images
 give the width. The image is levelled (plane and scan lines) as for the network.
 
-Nothing is inferred in this tab. The circles are the harmonics *predicted* by your system of step 1 with its
-current parameters; the crosses are the peaks *detected* in the FFT of the scan, each listed with the nearest
-predicted harmonic. Use it to check your starting system: the first-order circles should sit near the strongest
-peaks. The network and the refinement (Results) then determine the parameters. The examples load the systems
-fitted in the paper, and their synthetic scans are simulated from those same systems, so there the circles and the
-peaks coincide by construction.
+The circles are the harmonics *predicted* by your system of step 1 with its current parameters; the crosses are
+the peaks *detected* in the FFT of the scan, each listed with the nearest predicted harmonic. Use it to check your
+starting system: the first-order circles should sit near the strongest peaks. *Set my system from these peaks*
+reads the lattice constants and angles off the detected peaks (hidden lattices from the moiré); then refine without
+a network, or run a network: they determine the final parameters (Results). The examples load the systems fitted
+in the paper, and their synthetic scans are simulated from those same systems, so there the circles and the peaks
+coincide by construction.
 """,
     "network": """
 **Choose a trained network.** A network is trained once for a system (lattice types and order) and a field of view;

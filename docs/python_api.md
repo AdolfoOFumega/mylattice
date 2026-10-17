@@ -46,6 +46,8 @@ image = analysis.load("scan.png", size=127.5)               # screenshot: give t
 peaks = analysis.find_peaks(image, snr=12)                  # PeakTable: kx, ky, q, period, angle, snr
 print(peaks.to_text(lattice_columns=True))
 best = analysis.search_layer(image, system, "HOPG")         # orientation of a hidden layer
+start, report = analysis.start_from_peaks(image, system)    # a and angles of the visible layers from their peaks,
+                                                            # hidden layers from the moire (start of a refinement)
 result = analysis.compare(image, system, out="comparison")  # dict: simulation, peaks, assignments, figure
 print(analysis.assignments_to_text(result["assignments"]))
 log_power, kx, ky = analysis.fourier_power(analysis.level(image.data), image.dx)

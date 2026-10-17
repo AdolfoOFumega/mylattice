@@ -173,6 +173,23 @@ def test_data_tab_with_a_synthetic_scan_and_a_file(app, tmp_path):
     assert _w(data.channel).value == "Z forward" and app.state.image.size[1] == pytest.approx(300.0)
 
 
+def test_system_from_the_detected_peaks_and_undo(app):
+    data = app.inference.data
+    truth, settings = load_system("graphene_hbn")
+    app.state.set_system(truth, size=settings["size"], pixels=settings["pixels"])
+    data._on_example(None)                                               # synthetic scan of the true system
+    start = truth.copy()
+    start.layer("graphene").angle, start.layer("hBN").angle = 5.0, -4.0
+    start.layer("hBN").a *= 1.02
+    app.state.set_system(start, size=settings["size"], pixels=settings["pixels"])
+    data._started(data._start(app.state.image, app.state.system.copy(), 12.0))
+    s = app.state.system
+    assert abs(s.layer("graphene").angle) < 0.1 and abs(s.layer("hBN").a / 2.504 - 1) < 0.005
+    assert "first-order peaks" in data.start_report.object and data.undo.visible
+    data._on_undo(None)
+    assert app.state.system.layer("graphene").angle == pytest.approx(5.0)
+
+
 def test_network_tab_finds_networks_and_adopts_their_system(app, tmp_path):
     from test_library_layer import _fake_network, nibr2
     _fake_network(tmp_path / "nets", nibr2(), size=100.0, name="nibr2_net")

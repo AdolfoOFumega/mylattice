@@ -210,3 +210,18 @@ def test_registry_and_builder_import_without_torch():
                          env={**os.environ, "PYTHONPATH": os.path.join(os.path.dirname(os.path.dirname(
                              os.path.abspath(__file__))), "src")})
     assert out.stdout.strip() == "ok", out.stderr
+
+
+def test_materials_have_their_polytype_and_old_names_still_work():
+    from mylattice.materials import ALIASES, MATERIALS, get_material, resolve
+    for name, e in MATERIALS.items():                     # every dichalcogenide entry names its polytype
+        if "-" in name and name.split("-")[0].endswith(("S2", "Se2", "Te2")):
+            assert e.get("phase") == name.split("-", 1)[1], name
+    assert get_material("NbSe2")["name"] == "NbSe2-1H" and get_material("NbSe2")["a"] == 3.44
+    assert get_material("TaS2-2H")["name"] == "TaS2-1H" and get_material("tase2-1t")["cdw"] == "sqrt13"
+    assert get_material("WTe2")["lattice_type"] == "rectangular"
+    assert all(resolve(k) == v for k, v in ALIASES.items())
+    with pytest.raises(KeyError, match="several polytypes"):
+        get_material("TaS2")
+    layer = Layer.from_material("NbSe2", angle=3.0)
+    assert layer.material == "NbSe2-1H" and Layer.from_dict(layer.to_dict()).a == layer.a

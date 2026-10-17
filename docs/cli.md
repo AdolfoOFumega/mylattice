@@ -5,7 +5,7 @@ prints its options with `--help`.
 
 | command | what it does | needs PyTorch |
 |---|---|---|
-| `mylattice materials` | list the materials of the database (lattice type, nominal lattice constant, CDW) | no |
+| `mylattice materials` | list the materials of the database (polytype 1H/1T/1T′, lattice type, nominal lattice constant, CDW) | no |
 | `mylattice init FILE --layer HOPG=graphite --layer NiBr2` | write a commented system file with these materials (`NAME=MATERIAL` names a layer) | no |
 | `mylattice simulate SYSTEM` | simulated image, FFT with the harmonics circled, table of harmonics | no |
 | `mylattice harmonics SYSTEM` | print the Fourier peaks of the model (order, origin, period, angle, amplitude) | no |

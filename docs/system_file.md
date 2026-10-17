@@ -66,7 +66,7 @@ decimal point (3.36, not 3,36).
 | key | meaning |
 |---|---|
 | `name` | unique label (required, or a `material`) |
-| `material` | name in the database (`mylattice materials`): sets `type` and `a` (and `b`) |
+| `material` | name in the database (`mylattice materials`): sets `type` and `a` (and `b`). Dichalcogenides carry their polytype (`NbSe2-1H`, `TaS2-1T`, `WTe2-Td`); the bulk names (`TaS2-2H` = `TaS2-1H`) and, where one polytype is the common one, the compound alone (`NbSe2` = `NbSe2-1H`, `TiSe2` = `TiSe2-1T`) are accepted |
 | `type` | `triangular`, `honeycomb`, `square`, `rectangular` or `stripe` |
 | `a` | lattice constant in Å (stripe: period) |
 | `b` | second lattice constant of a `rectangular` lattice |

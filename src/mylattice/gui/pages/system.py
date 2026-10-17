@@ -8,7 +8,7 @@ import panel as pn
 
 from ...examples import EXAMPLES, load_system
 from ...heterostructure import ANGLE_PERIOD, Heterostructure, Layer
-from ...materials import MATERIALS, SUPERSTRUCTURES
+from ...materials import MATERIALS, SUPERSTRUCTURES, resolve
 from ..help import info, tip
 from ..palettes import FFT_COLORMAPS, STM_COLORMAPS
 
@@ -155,10 +155,9 @@ class LayerEditor:
                 self.set("source", "stripe")
                 self.set("a", float(layer.a))
                 self.set("angle", float(layer.angle))
-            elif layer.material and layer.material in MATERIALS \
-                    and MATERIALS[layer.material]["lattice_type"] == layer.lattice_type:
+            elif resolve(layer.material) and MATERIALS[resolve(layer.material)]["lattice_type"] == layer.lattice_type:
                 self.set("source", "database material")
-                self.set("material", layer.material)
+                self.set("material", resolve(layer.material))
                 self.set("a", float(layer.a))
                 if layer.b is not None:
                     self.set("b", float(layer.b))

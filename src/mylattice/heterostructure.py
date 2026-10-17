@@ -131,8 +131,11 @@ class Layer:
         The nominal lattice constant of the database can be overridden with `a` (and `b`), e.g. with the value
         measured in your image (scanner calibration, strain).
         """
+        from .materials import ALIASES
         entry = get_material(material)
-        return cls(name or entry["name"], entry["lattice_type"], a=entry["a"] if a is None else a,
+        if name is None:                      # the name as written (NbSe2 stays NbSe2, not its entry NbSe2-1H)
+            name = next((alias for alias in ALIASES if alias.lower() == str(material).lower()), entry["name"])
+        return cls(name, entry["lattice_type"], a=entry["a"] if a is None else a,
                    b=(entry.get("b") if b is None else b), angle=angle, amplitude=amplitude, material=entry["name"])
 
     @classmethod

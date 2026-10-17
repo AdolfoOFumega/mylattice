@@ -19,7 +19,9 @@ TOOLTIPS = {
                     "choose the type and the lattice constant(s). Stripe: a one-dimensional modulation of a given "
                     "period. Superstructure: a commensurate CDW of another layer, which follows its geometry.",
     "layer_material": "Material of the database (nominal bulk lattice constant; you can change it below, e.g. to the "
-                      "value measured in your image).",
+                      "value measured in your image). Dichalcogenides carry their polytype: 1H (trigonal "
+                      "prismatic, the layers of 2H crystals), 1T (octahedral), 1T'/Td (distorted, rectangular); "
+                      "the suggested CDW follows the polytype (e.g. 3x3 for 1H-NbSe2, sqrt13 for 1T-TaS2).",
     "layer_type": "Lattice type: triangular, honeycomb (two-atom basis), square, rectangular (a x b) or stripe.",
     "layer_a": "Lattice constant a in Angstrom (for a stripe: its period).",
     "layer_b": "Second lattice constant b of a rectangular lattice, in Angstrom.",

@@ -64,12 +64,17 @@ image:              # field of view of `simulate` (`compare` and `fit` use the m
 
 
 def cmd_materials(args):
-    from .materials import MATERIALS, SUPERSTRUCTURES
-    print(f"{'name':18s} {'type':12s} {'a (A)':>7s} {'b (A)':>7s}  notes")
+    from .materials import ALIASES, MATERIALS, SUPERSTRUCTURES
+    print(f"{'name':18s} {'phase':6s} {'type':12s} {'a (A)':>7s} {'b (A)':>7s}  notes")
     for name, e in sorted(MATERIALS.items(), key=lambda kv: kv[0].lower()):
         notes = "; ".join(v for v in (e.get("cdw") and f"CDW {e['cdw']}", e.get("note")) if v)
         b = f"{e['b']:7.3f}" if "b" in e else " " * 7
-        print(f"{name:18s} {e['lattice_type']:12s} {e['a']:7.3f} {b}  {notes}")
+        print(f"{name:18s} {e.get('phase', ''):6s} {e['lattice_type']:12s} {e['a']:7.3f} {b}  {notes}")
+    print("\nphase: polytype of the layer: 1H trigonal prismatic (layers of 2H/3R crystals), 1T octahedral, 1T'/Td "
+          "distorted octahedral.")
+    short = sorted(a for a in ALIASES if "-" not in a)
+    print("Also accepted: the bulk names (e.g. TaS2-2H = TaS2-1H) and the compounds alone for their common phase: "
+          + ", ".join(f"{a} = {ALIASES[a]}" for a in short) + ".")
     print("\nsuperstructures (superstructure_of + kind): " + ", ".join(SUPERSTRUCTURES))
     print("Nominal values from the literature: adjust `a` to your measurement (scanner calibration, strain).")
 

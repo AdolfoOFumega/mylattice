@@ -40,7 +40,9 @@ card.
 
 Define the primary lattices of your heterostructure, one card per layer:
 - **database material**: lattice type and nominal lattice constant from the 2D materials database (change `a` to
-  the value measured in your scan, e.g. to correct the scanner calibration);
+  the value measured in your scan, e.g. to correct the scanner calibration). Dichalcogenides are listed with their
+  polytype: 1H (trigonal prismatic, the layers of 2H crystals: NbSe2-1H, TaS2-1H, MoS2-1H, ...), 1T (octahedral:
+  TaS2-1T, TiSe2-1T, PtSe2-1T, ...) and the distorted 1T′/Td (MoTe2-1T′, WTe2-Td);
 - **custom lattice**: triangular, honeycomb, square or rectangular, with your lattice constants;
 - **stripe**: a one-dimensional modulation of a given period (stripe orders, unidirectional CDWs);
 - **superstructure (CDW) of another layer**: 2×2, 3×3, 4×4, √3×√3 R30°, √7, √13 (the star-of-David CDW of

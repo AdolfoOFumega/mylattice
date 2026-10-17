@@ -67,8 +67,8 @@ The harmonic structure of a system is cached, so changing angles, lattice consta
 and simulating again only re-synthesizes the image. For previews, `simulate(size, pixels, prune_tol=1e-4,
 single_precision=True)` is several times faster (differences below about 1e-3). `system.peaks()` is a fast list
 of the Fourier peaks (arrays; `harmonics()` gives the labelled table). `system.to_yaml()` and `system.to_python()`
-return the system file and a stand-alone script as text. Example systems: `mylattice.examples.load_system(name)`
-and `synthetic_image(name)` (see `mylattice.examples.EXAMPLES`).
+return the system file and a stand-alone script as text. Example systems: `system, settings = mylattice.examples.load_system(name)`
+(settings: the scan `size` and `pixels`) and `synthetic_image(name)` (see `mylattice.examples.EXAMPLES`).
 
 ## Network inference in Python (needs PyTorch)
 

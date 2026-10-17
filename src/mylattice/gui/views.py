@@ -82,10 +82,10 @@ class MapView:
         self.mapper.low, self.mapper.high = float(limits[0]), float(max(limits[1], limits[0] + 1e-12))
 
     @locked
-    def set_real(self, data, dx):
-        """Real-space map of pixel size dx, centred on 0 (contrast: 0.5-99.5 percentiles)."""
+    def set_real(self, data, dx, limits=None):
+        """Real-space map of pixel size dx, centred on 0 (contrast: limits, default the 0.5-99.5 percentiles)."""
         ny, nx = data.shape
-        self.set_image(data, (-nx * dx / 2, nx * dx / 2, -ny * dx / 2, ny * dx / 2))
+        self.set_image(data, (-nx * dx / 2, nx * dx / 2, -ny * dx / 2, ny * dx / 2), limits)
 
     @locked
     def set_fft(self, log_power, kx, ky, kmax, contrast=(55.0, 99.95)):

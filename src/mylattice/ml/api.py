@@ -462,13 +462,14 @@ def refine(result, iterations=600, twins=True, prior=True, prior_weight=100.0, p
 
 
 def refine_from_system(image, system, dx=None, a_range=0.05, angle_range=3.0, fix_geometry=False, iterations=600,
-                       pixels=256, progress=None, cancel=None, log=None):
+                       pixels=None, progress=None, cancel=None, log=None):
     """
     Refine a Heterostructure (approximate lattice constants, angles, amplitudes) against an image without a network:
     for images that no trained network covers. The starting values must be close (a few percent, a few degrees).
-    The 68 % intervals are Laplace lower bounds.
+    The 68 % intervals are Laplace lower bounds. The fit grid has `pixels` pixels (default: 256, or up to 512 when
+    the first-order peaks need them; see mylattice.fitting.fit_pixels).
     """
-    from ..fitting import ml_config
+    from ..fitting import ml_config, unresolved_layers
     from .config import MLConfig
     from .generator import SyntheticGenerator
     from .infer import reference_init
@@ -504,6 +505,9 @@ def refine_from_system(image, system, dx=None, a_range=0.05, angle_range=3.0, fi
     report = {"image": {k: v for k, v in image.meta.items() if k != "scale_bar"}, "pixel_size_image": image.dx,
               "grid": {"pixels": gen.grid.n, "pixel_size": gen.grid.dx}, "start": system.to_dict(),
               "laplace_std": laplace}
+    missing = unresolved_layers(system, gen.grid.dx)
+    if missing:
+        report["grid"]["unresolved"] = [{"layer": n, "g1": q} for n, q in missing]
     out = InferenceResult("fit", None, image, gen.grid, refiner, variables, init, None, report)
     out._set_estimates(*_laplace_intervals(pspace, out.params, laplace), source="fit (Laplace, lower bound)")
     _say(progress, 1.0, "done")

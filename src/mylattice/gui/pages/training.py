@@ -3,6 +3,7 @@ Slurm) or to this computer, monitoring and download of the trained network."""
 import io
 import time
 
+import numpy as np
 import panel as pn
 import yaml
 
@@ -157,6 +158,15 @@ class TrainingTab:
             f"{im['pixels'] * im['pixel_size'] / 10:.2f} nm ({source}), {im['pixels']} px; {raw['train']['steps']} "
             f"training steps ({raw['model']['preset']} network); {n_keys} harmonic components. The trained network "
             f"analyses scans of this field of view (larger scans: their central region).")
+        from ...fitting import unresolved_layers
+        missing = unresolved_layers(self.state.system, float(im["pixel_size"]))
+        if missing:
+            names = ", ".join(f"{n} (|g1| = {q:.2f} 1/Å)" for n, q in missing)
+            self.summary.object += (
+                f"\n\n⚠ With pixels of {im['pixel_size']:.2f} Å the network cannot see the first-order peaks of "
+                f"{names}: it would learn these lattices only through the moiré. Choose a smaller field of view "
+                f"(below {im['pixels'] * 0.95 * np.pi / max(q for _, q in missing) / 10:.1f} nm at "
+                f"{im['pixels']} px).")
 
     def _yaml(self):
         try:

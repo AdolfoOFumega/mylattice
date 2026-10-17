@@ -119,7 +119,8 @@ TOOLTIPS = {
     "run_refine": "Refine the network estimate against the scan, as in the paper (1-2 minutes on a laptop): the most "
                   "accurate parameters, with calibrated 68 % intervals.",
     "cancel": "Stop the running inference or refinement (the previous result is kept).",
-    "res_view": "Show the reconstruction of the model or the residual (scan minus reconstruction).",
+    "res_view": "Show the reconstruction of the model or the residual (scan minus reconstruction; red above, blue "
+                "below, colour limits +-30 % of the range of the scan as in the paper: a good fit looks pale).",
     "res_circles": "Circle the harmonics of the inferred model on both FFTs (click the legend to hide one order).",
     "res_peaks": "Mark the peaks detected in the measured FFT (x).",
     "res_table": "Inferred parameters with their 68 % intervals (network: from the network; refined: calibrated on "

@@ -34,6 +34,10 @@ def _fmt(v):
     return f"{v:.5g}"
 
 
+RESIDUAL_CMAP = "coolwarm"                   # diverging, as the residuals of the paper figures
+RESIDUAL_RANGE = 0.3                         # colour limits +- this fraction of the peak-to-peak range of the scan
+
+
 # ------------------------------------------------------------------------------------------------------------- data
 
 class DataTab:
@@ -584,6 +588,16 @@ class ResultsTab:
                 for c in cands))
         if result.stage == "network":
             lines.append("_Refine for the final values (the protocol of the paper)._")
+        from ...fitting import unresolved_layers
+        dx = float(result.grid.dx)
+        lines.append(f"analysis grid: {result.grid.n} px of {dx:.3f} Å (Fourier range up to "
+                     f"{0.95 * np.pi / dx:.2f} 1/Å)")
+        missing = unresolved_layers(self.state.system, dx)
+        if missing:
+            names = ", ".join(f"{n} (|g1| = {q:.2f} 1/Å)" for n, q in missing)
+            lines.append(f"⚠ the first-order peaks of {names} lie beyond this grid: these lattices enter the fit only "
+                         f"through the moiré and the other harmonics. Analyse a smaller scan or region, or a scan with "
+                         f"finer pixels.")
         self.metrics.object = "  \n".join(lines)
 
     def redraw(self):
@@ -592,14 +606,20 @@ class ResultsTab:
             return
         a = result.arrays
         dx = float(result.grid.dx)
-        for v in (self.exp_real, self.model_real):
-            v.set_cmap(self.state.cmap_stm)
+        residual = _w(self.kind).value == "residual"
+        self.exp_real.set_cmap(self.state.cmap_stm)
+        self.model_real.set_cmap(RESIDUAL_CMAP if residual else self.state.cmap_stm)
         for v in (self.exp_fft, self.model_fft):
             v.set_cmap(self.state.cmap_fft)
         self.exp_real.set_real(a["experiment"], dx)
-        residual = _w(self.kind).value == "residual"
-        self.model_real.set_title("residual (scan − reconstruction)" if residual else "reconstruction")
-        self.model_real.set_real(a["residual"] if residual else a["model"], dx)
+        if residual:                                  # as in the paper: coolwarm, +-30 % of the range of the scan
+            span = RESIDUAL_RANGE * float(np.ptp(a["experiment"]))
+            self.model_real.set_title(f"residual (scan − reconstruction), ±{100 * RESIDUAL_RANGE:.0f} % of the scan "
+                                      f"range")
+            self.model_real.set_real(a["residual"], dx, limits=(-span, span))
+        else:
+            self.model_real.set_title("reconstruction")
+            self.model_real.set_real(a["model"], dx)
         kmax = float(min(np.abs(a["kx"]).max(), np.abs(a["ky"]).max()))
         self.exp_fft.set_fft(a["log_power_experiment"], a["kx"], a["ky"], kmax, self.state.fft_contrast)
         self.model_fft.set_fft(a["log_power_model"], a["kx"], a["ky"], kmax, self.state.fft_contrast)

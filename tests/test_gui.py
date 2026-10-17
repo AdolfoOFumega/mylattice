@@ -204,6 +204,34 @@ def test_added_network_folders_are_remembered_and_test_networks_flagged(app, tmp
     assert tab.overview.object["training steps"][0] == "2 000 (test only)"
 
 
+def test_residual_uses_a_diverging_map_with_symmetric_limits(app):
+    from types import SimpleNamespace
+    from mylattice.gui.pages.inference import RESIDUAL_CMAP
+    from mylattice.gui.palettes import palette
+    rng = np.random.default_rng(1)
+    exp = rng.normal(size=(32, 32))
+    q = np.zeros((0, 2))
+    arrays = {"experiment": exp, "model": exp * 0.9, "residual": exp * 0.1, "kx": np.linspace(-2, 2, 33),
+              "ky": np.linspace(-2, 2, 33), "log_power_experiment": np.zeros((33, 33)),
+              "log_power_model": np.zeros((33, 33))}
+    result = SimpleNamespace(arrays=arrays, grid=SimpleNamespace(dx=0.5, n=32),
+                             predicted_peaks={"q": q, "order": [], "mask": [], "amplitude": [], "label": []},
+                             pspace=SimpleNamespace(system=SimpleNamespace(lattices=[])),
+                             experimental_peaks={"q": q}, stage="fit",
+                             metrics={"real_space_corr": 0.9, "log_fft_corr": 0.9})
+    app.state.result = result
+    res = app.inference.results
+    _w(res.kind).value = "residual"
+    res.redraw()
+    view = res.model_real
+    assert view.mapper.palette == palette(RESIDUAL_CMAP)
+    assert view.mapper.low == pytest.approx(-view.mapper.high)
+    assert view.mapper.high == pytest.approx(0.3 * np.ptp(exp))
+    _w(res.kind).value = "reconstruction"
+    res.redraw()
+    assert view.mapper.palette == palette(app.state.cmap_stm)
+
+
 def test_server_starts():
     with socket.socket() as s:
         s.bind(("localhost", 0))

@@ -378,7 +378,8 @@ def main(argv=None):
     p.add_argument("--angle-range", type=float, default=3.0, help="angles free within +-this (degrees)")
     p.add_argument("--fix-geometry", action="store_true", help="keep lattice constants and angles fixed")
     p.add_argument("--iterations", type=int, default=600, help="iterations of the refinement")
-    p.add_argument("--pixels", type=int, default=256, help="resolution of the fit (larger images are resampled)")
+    p.add_argument("--pixels", type=int, help="resolution of the fit grid (default: 256, or up to 512 when the "
+                                              "first-order peaks need a finer grid; larger images are resampled)")
     p.add_argument("--out", help="output folder (default: <image>_fit)")
 
     args = parser.parse_args(argv)

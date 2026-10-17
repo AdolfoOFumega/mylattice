@@ -27,16 +27,49 @@ from .heterostructure import Heterostructure
 from .io import IMAGE_EXTENSIONS
 from .spectral import decay_constant
 
+FIT_PIXELS = 256          # usual resolution of the fit grid
+MAX_FIT_PIXELS = 512      # finer grids when the first-order peaks need them (a fit step costs ~ pixels^2)
+
+
+def first_order_q(system):
+    """{layer name: largest first-order wavevector |g1| (1/Angstrom)} of the layers of a system."""
+    out = {}
+    for layer, lattice in zip(system.layers, system.lattices()):
+        g = np.asarray(lattice.first_shell_neighbors, dtype=float).reshape(-1, 2)
+        out[layer.name] = float(np.hypot(g[:, 0], g[:, 1]).max()) if len(g) else 0.0
+    return out
+
+
+def fit_pixels(system, width, available, pixels=None):
+    """
+    Pixels of the fit grid over `width` Angstrom: `pixels` if given; otherwise 256, or more (up to 512, and at most
+    the `available` pixels of the image) when the first-order peaks of the system need a finer grid, so that the
+    Fourier range of the fit (0.95 of the Nyquist wavevector pi / dx) covers 1.3 |g1|.
+    """
+    if pixels is not None:
+        return int(min(pixels, available))
+    longest = max(first_order_q(system).values(), default=0.0)
+    need = int(np.ceil(width * 1.3 * longest / (0.95 * np.pi)))
+    return int(min(available, max(FIT_PIXELS, min(need, MAX_FIT_PIXELS))))
+
+
+def unresolved_layers(system, dx):
+    """[(layer name, |g1|)] of the layers whose first-order peaks lie beyond the Fourier range of a grid of pixel
+    size dx (0.95 pi / dx): the fit sees them only through the moire and the other harmonics."""
+    limit = 0.95 * np.pi / dx
+    return [(name, q) for name, q in first_order_q(system).items() if q > limit]
+
 
 def ml_config(system, image_path, size=None, channel=0, colormap="luminance", origin="upper", scale_bar=None,
-              a_range=0.05, angle_range=3.0, fix_geometry=False, pixels=256, name="fit", image=None):
+              a_range=0.05, angle_range=3.0, fix_geometry=False, pixels=None, name="fit", image=None):
     """
     Configuration of mylattice.ml for refining `system` against an image (a dict; see docs/ml_inference.md).
 
     The amplitude of the strongest untied layer is the reference (A = 1; beta rescaled accordingly, which leaves
     the image unchanged). Priors: lattice constants within +-a_range (relative), angles within +-angle_range
     degrees of the system file (or fixed with fix_geometry), amplitudes within a factor 30, beta, gamma and z free.
-    `image` (an STMImage already loaded) replaces reading `image_path`.
+    `image` (an STMImage already loaded) replaces reading `image_path`. The fit grid covers the image with `pixels`
+    pixels (default: see fit_pixels, enough for the first-order peaks).
     """
     from .ml.defaults import DEFAULT_ARTIFACTS, DEFAULT_TRAIN
     if image is None:
@@ -44,7 +77,7 @@ def ml_config(system, image_path, size=None, channel=0, colormap="luminance", or
     image_path = image_path or image.meta.get("path", "image.npz")
     ny, nx = image.data.shape
     width = min(nx, ny) * image.dx * 0.995                       # grid inside the image
-    n = int(min(pixels, min(nx, ny)))
+    n = fit_pixels(system, width, min(nx, ny), pixels)
     dx = width / n
     rendered = os.path.splitext(image_path)[1].lower() in IMAGE_EXTENSIONS
     untied = [l for l in system.layers if l.tie is None]
@@ -122,7 +155,7 @@ def ml_config(system, image_path, size=None, channel=0, colormap="luminance", or
 
 
 def fit_image(system, image_path, out="fit", size=None, channel=0, colormap="luminance", origin="upper",
-              scale_bar=None, a_range=0.05, angle_range=3.0, fix_geometry=False, iterations=600, pixels=256,
+              scale_bar=None, a_range=0.05, angle_range=3.0, fix_geometry=False, iterations=600, pixels=None,
               verbose=True):
     """
     Refine `system` against a measured image and write the results to `out`:

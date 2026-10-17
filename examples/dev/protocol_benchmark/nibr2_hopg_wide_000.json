@@ -1,0 +1,895 @@
+{
+ "system": "nibr2_hopg",
+ "images": "wide",
+ "reference": "NiBr2",
+ "rows": [
+  {
+   "index": 0,
+   "truth": {
+    "name": "",
+    "layers": [
+     {
+      "name": "HOPG",
+      "type": "honeycomb",
+      "a": 2.502839,
+      "angle": 18.11837,
+      "amplitude": 0.5843165
+     },
+     {
+      "name": "NiBr2",
+      "type": "triangular",
+      "a": 3.758271,
+      "angle": 37.8281,
+      "amplitude": 1.0
+     },
+     {
+      "name": "stripe",
+      "type": "stripe",
+      "a": 39.30054,
+      "angle": 100.3644,
+      "amplitude": 0.05847014
+     }
+    ],
+    "model": {
+     "order": 3,
+     "beta": 0.2197881,
+     "gamma": 1.621799,
+     "z": 4.979979,
+     "work_function": 4.5
+    },
+    "shifts": [
+     [
+      0.788613,
+      0.639016
+     ],
+     [
+      0.621776,
+      0.285667
+     ],
+     [
+      0.779783,
+      0.658944
+     ]
+    ],
+    "drift": [
+     0.014182,
+     0.015523
+    ],
+    "_note": "shifts and drift come from a fit to an image: the drift distorts the image like a scan distortion and moves the Fourier peaks; remove both lines to get the undistorted model"
+   },
+   "network_only": {
+    "a_pct": {
+     "HOPG": 0.011865463625659878,
+     "NiBr2": 0.03863978487455011,
+     "stripe": -0.9226679194546006
+    },
+    "angle_deg": {
+     "HOPG": 0.14970596444657502,
+     "NiBr2": -0.009778128030639266,
+     "stripe": -0.6483959655747213
+    },
+    "amp_log": {
+     "HOPG": -0.37583236631071015,
+     "stripe": -0.20157362551430147
+    },
+    "betaA_log": -0.1750017392837646,
+    "gamma_log": 0.39757864094028667,
+    "z": -0.13903332277640956,
+    "geometry_ok": false
+   },
+   "network": {
+    "a_pct": {
+     "HOPG": -0.03866288379542615,
+     "NiBr2": -0.02887340150660167,
+     "stripe": -2.6014856210651027
+    },
+    "angle_deg": {
+     "HOPG": 0.0008460328973107778,
+     "NiBr2": -0.005019685885592651,
+     "stripe": 1.1724256294449873
+    },
+    "amp_log": {
+     "HOPG": -0.23921451273531247,
+     "stripe": -0.1641233982649819
+    },
+    "betaA_log": -0.15206277807837787,
+    "gamma_log": 0.4214641981572,
+    "z": -0.1625282528784755,
+    "geometry_ok": false,
+    "seconds": 81.14414429664612,
+    "seconds_network": 6.682650804519653,
+    "corr": 0.7773771118890788,
+    "fftcorr": 0.9019079006329388
+   },
+   "peaks_start": {
+    "a_pct": {
+     "HOPG": -8.182026064673453,
+     "NiBr2": -0.0005962252197067031,
+     "stripe": -37.79907995084738
+    },
+    "angle_deg": {
+     "HOPG": 22.581626975795253,
+     "NiBr2": 0.10848394953908524,
+     "stripe": 79.03559301306717
+    },
+    "amp_log": {
+     "HOPG": -0.8693928204603685,
+     "stripe": 0.8832275349751122
+    },
+    "betaA_log": 1.056945889891053,
+    "gamma_log": -0.48353579582648804,
+    "z": -2.4799790603626857,
+    "geometry_ok": false,
+    "methods": {
+     "HOPG": "moire search",
+     "NiBr2": "peaks",
+     "stripe": "moire search"
+    }
+   },
+   "peaks": {
+    "a_pct": {
+     "HOPG": -8.930985147194392,
+     "NiBr2": -0.00787852843722181,
+     "stripe": -34.98200436097116
+    },
+    "angle_deg": {
+     "HOPG": 23.344552327246106,
+     "NiBr2": -0.004013813486544393,
+     "stripe": 77.52919034793456
+    },
+    "amp_log": {
+     "HOPG": -0.06007818317912195,
+     "stripe": -0.5019710089210907
+    },
+    "betaA_log": 0.5073166599430816,
+    "gamma_log": 0.09216102741872217,
+    "z": -1.336839065180544,
+    "geometry_ok": false,
+    "seconds": 35.75561022758484,
+    "seconds_start": 23.182438850402832,
+    "corr": 0.6290205489142693,
+    "fftcorr": 0.8992727040676488
+   }
+  },
+  {
+   "index": 1,
+   "truth": {
+    "name": "",
+    "layers": [
+     {
+      "name": "HOPG",
+      "type": "honeycomb",
+      "a": 2.377113,
+      "angle": 40.53557,
+      "amplitude": 0.03824505
+     },
+     {
+      "name": "NiBr2",
+      "type": "triangular",
+      "a": 3.309236,
+      "angle": 56.74183,
+      "amplitude": 1.0
+     },
+     {
+      "name": "stripe",
+      "type": "stripe",
+      "a": 44.81426,
+      "angle": 75.18403,
+      "amplitude": 0.1723717
+     }
+    ],
+    "model": {
+     "order": 3,
+     "beta": 1.463646,
+     "gamma": 0.1413142,
+     "z": 0.3454556,
+     "work_function": 4.5
+    },
+    "shifts": [
+     [
+      0.296811,
+      0.752553
+     ],
+     [
+      0.531559,
+      0.288857
+     ],
+     [
+      0.520649,
+      0.276273
+     ]
+    ],
+    "drift": [
+     0.02369,
+     -0.021933
+    ],
+    "_note": "shifts and drift come from a fit to an image: the drift distorts the image like a scan distortion and moves the Fourier peaks; remove both lines to get the undistorted model"
+   },
+   "network_only": {
+    "a_pct": {
+     "HOPG": 4.2210862626882895,
+     "NiBr2": -0.1110337318557475,
+     "stripe": -40.022569930630716
+    },
+    "angle_deg": {
+     "HOPG": -24.42269562679313,
+     "NiBr2": -0.013780759520095387,
+     "stripe": 10.087197454935392
+    },
+    "amp_log": {
+     "HOPG": 0.1831120473163681,
+     "stripe": -1.4519005760224792
+    },
+    "betaA_log": 0.6062412497582406,
+    "gamma_log": 0.21968656916199647,
+    "z": 0.07436307587200475,
+    "geometry_ok": false
+   },
+   "network": {
+    "a_pct": {
+     "HOPG": 3.0631772687103487,
+     "NiBr2": 0.003850929939397396,
+     "stripe": -39.06752559769803
+    },
+    "angle_deg": {
+     "HOPG": -24.449275088350234,
+     "NiBr2": 0.00034743844031481785,
+     "stripe": 5.729497468720524
+    },
+    "amp_log": {
+     "HOPG": 0.2454353043751838,
+     "stripe": -1.4296399703039957
+    },
+    "betaA_log": 0.6104296048688016,
+    "gamma_log": 0.4131565992806061,
+    "z": 0.08262523075139533,
+    "geometry_ok": false,
+    "seconds": 76.40643334388733,
+    "seconds_network": 5.480875253677368,
+    "corr": 0.7690886738051581,
+    "fftcorr": 0.8798523234885272
+   },
+   "peaks_start": {
+    "a_pct": {
+     "HOPG": 7.773242032204819,
+     "NiBr2": 0.941103623471351,
+     "stripe": -45.45196650362824
+    },
+    "angle_deg": {
+     "HOPG": -0.935571221756085,
+     "NiBr2": -0.04182669848962206,
+     "stripe": -75.78403367138006
+    },
+    "amp_log": {
+     "HOPG": 1.857035850305639,
+     "stripe": -0.19790965908761327
+    },
+    "betaA_log": -0.8390759498169924,
+    "gamma_log": 1.956769798606701,
+    "z": 2.154544421303,
+    "geometry_ok": false,
+    "methods": {
+     "HOPG": "moire search",
+     "NiBr2": "moire search",
+     "stripe": "moire search"
+    }
+   },
+   "peaks": {
+    "a_pct": {
+     "HOPG": 7.4100084891221885,
+     "NiBr2": -0.006004421519278935,
+     "stripe": -43.171818324023306
+    },
+    "angle_deg": {
+     "HOPG": -1.3927110268808605,
+     "NiBr2": 0.003284255590905616,
+     "stripe": -75.96884947151791
+    },
+    "amp_log": {
+     "HOPG": 0.748065786564224,
+     "stripe": -1.2990048920941368
+    },
+    "betaA_log": -0.08762368650763513,
+    "gamma_log": 0.9117086349914265,
+    "z": 0.6772163706421223,
+    "geometry_ok": false,
+    "seconds": 40.96096634864807,
+    "seconds_start": 28.077909469604492,
+    "corr": 0.7875148745318189,
+    "fftcorr": 0.8853128651393297
+   }
+  },
+  {
+   "index": 2,
+   "truth": {
+    "name": "",
+    "layers": [
+     {
+      "name": "HOPG",
+      "type": "honeycomb",
+      "a": 2.32744,
+      "angle": 37.99132,
+      "amplitude": 0.06066047
+     },
+     {
+      "name": "NiBr2",
+      "type": "triangular",
+      "a": 4.138416,
+      "angle": 49.60672,
+      "amplitude": 1.0
+     },
+     {
+      "name": "stripe",
+      "type": "stripe",
+      "a": 27.30686,
+      "angle": 207.9658,
+      "amplitude": 1.064038
+     }
+    ],
+    "model": {
+     "order": 3,
+     "beta": 0.06833184,
+     "gamma": 0.7389296,
+     "z": 3.988155,
+     "work_function": 4.5
+    },
+    "shifts": [
+     [
+      0.475756,
+      0.26119
+     ],
+     [
+      0.465458,
+      0.271827
+     ],
+     [
+      0.367948,
+      0.924946
+     ]
+    ],
+    "drift": [
+     0.041101,
+     0.015027
+    ],
+    "_note": "shifts and drift come from a fit to an image: the drift distorts the image like a scan distortion and moves the Fourier peaks; remove both lines to get the undistorted model"
+   },
+   "network_only": {
+    "a_pct": {
+     "HOPG": 5.195154777830835,
+     "NiBr2": 0.11263654135380552,
+     "stripe": 0.5867048050708146
+    },
+    "angle_deg": {
+     "HOPG": -12.212974820787068,
+     "NiBr2": -0.015832703342141485,
+     "stripe": -0.0580052348146296
+    },
+    "amp_log": {
+     "HOPG": 1.6552201515654104,
+     "stripe": -0.0929753672023801
+    },
+    "betaA_log": 0.43524317113213584,
+    "gamma_log": -0.4224827749864576,
+    "z": 0.18374215703124142,
+    "geometry_ok": false
+   },
+   "network": {
+    "a_pct": {
+     "HOPG": 5.448641485384065,
+     "NiBr2": 0.050712349902815035,
+     "stripe": 0.02443641611082903
+    },
+    "angle_deg": {
+     "HOPG": -11.524677232752929,
+     "NiBr2": 0.06594175452756446,
+     "stripe": -0.06643654722353176
+    },
+    "amp_log": {
+     "HOPG": 1.741308609595698,
+     "stripe": -0.07676536230231168
+    },
+    "betaA_log": 0.4197132678372908,
+    "gamma_log": -0.3995274842143286,
+    "z": 0.2170264667179258,
+    "geometry_ok": false,
+    "seconds": 79.50483846664429,
+    "seconds_network": 5.466789484024048,
+    "corr": 0.8858406005784173,
+    "fftcorr": 0.9874300585725472
+   },
+   "peaks_start": {
+    "a_pct": {
+     "HOPG": 4.492493805237752,
+     "NiBr2": -12.095431017155434,
+     "stripe": -0.9642905040741168
+    },
+    "angle_deg": {
+     "HOPG": -8.14132424709532,
+     "NiBr2": 14.393280287430159,
+     "stripe": -1.8746115508258754
+    },
+    "amp_log": {
+     "HOPG": 1.3957577142944841,
+     "stripe": -2.0180822965041774
+    },
+    "betaA_log": 2.225234104038026,
+    "gamma_log": 0.30255266046709606,
+    "z": -1.4881548747654443,
+    "geometry_ok": false,
+    "methods": {
+     "HOPG": "moire search",
+     "NiBr2": "moire search",
+     "stripe": "peaks"
+    }
+   },
+   "peaks": {
+    "a_pct": {
+     "HOPG": 2.098231936899997,
+     "NiBr2": -15.678162861868628,
+     "stripe": -2.2142537988831923
+    },
+    "angle_deg": {
+     "HOPG": -8.71745283240531,
+     "NiBr2": 11.345035317123902,
+     "stripe": -2.299309918459187
+    },
+    "amp_log": {
+     "HOPG": 1.659079343151643,
+     "stripe": -0.17092078386883203
+    },
+    "betaA_log": 1.2481058468494304,
+    "gamma_log": 1.0642635353190357,
+    "z": 0.8205491386252732,
+    "geometry_ok": false,
+    "seconds": 26.87785577774048,
+    "seconds_start": 13.965558528900146,
+    "corr": 0.8750521354486485,
+    "fftcorr": 0.97517167625419
+   }
+  },
+  {
+   "index": 3,
+   "truth": {
+    "name": "",
+    "layers": [
+     {
+      "name": "HOPG",
+      "type": "honeycomb",
+      "a": 2.544882,
+      "angle": 26.05706,
+      "amplitude": 2.903027
+     },
+     {
+      "name": "NiBr2",
+      "type": "triangular",
+      "a": 4.001937,
+      "angle": 39.42372,
+      "amplitude": 1.0
+     },
+     {
+      "name": "stripe",
+      "type": "stripe",
+      "a": 26.62839,
+      "angle": 116.2242,
+      "amplitude": 1.435863
+     }
+    ],
+    "model": {
+     "order": 3,
+     "beta": 0.125272,
+     "gamma": 0.1330419,
+     "z": 0.5845862,
+     "work_function": 4.5
+    },
+    "shifts": [
+     [
+      0.528312,
+      0.054994
+     ],
+     [
+      0.265939,
+      0.757604
+     ],
+     [
+      0.826023,
+      0.911763
+     ]
+    ],
+    "drift": [
+     -0.046388,
+     0.02223
+    ],
+    "_note": "shifts and drift come from a fit to an image: the drift distorts the image like a scan distortion and moves the Fourier peaks; remove both lines to get the undistorted model"
+   },
+   "network_only": {
+    "a_pct": {
+     "HOPG": -0.2264597013605929,
+     "NiBr2": 0.0782381264651022,
+     "stripe": 0.2784359733614128
+    },
+    "angle_deg": {
+     "HOPG": 0.06577421479117262,
+     "NiBr2": 0.062325655052532625,
+     "stripe": -0.0060775583364431895
+    },
+    "amp_log": {
+     "HOPG": -0.32234466298907505,
+     "stripe": 0.029128236319538092
+    },
+    "betaA_log": -0.41912302451318073,
+    "gamma_log": 0.19945004863192217,
+    "z": -0.1801529236495804,
+    "geometry_ok": true
+   },
+   "network": {
+    "a_pct": {
+     "HOPG": -0.0025351139057772087,
+     "NiBr2": -0.024296188263950302,
+     "stripe": 0.8876031655083993
+    },
+    "angle_deg": {
+     "HOPG": 0.013466801114550009,
+     "NiBr2": 0.014110246260621295,
+     "stripe": -0.08260139040069703
+    },
+    "amp_log": {
+     "HOPG": -0.1972840291850878,
+     "stripe": 0.1080169920243263
+    },
+    "betaA_log": -0.3464389541849475,
+    "gamma_log": 0.5327864080105857,
+    "z": -0.0832719839355347,
+    "geometry_ok": false,
+    "seconds": 80.75401854515076,
+    "seconds_network": 5.214782238006592,
+    "corr": 0.7834537901205245,
+    "fftcorr": 0.7963799960033662
+   },
+   "peaks_start": {
+    "a_pct": {
+     "HOPG": 0.0007537293903014941,
+     "NiBr2": -11.523509056860014,
+     "stripe": -0.47097409460918893
+    },
+    "angle_deg": {
+     "HOPG": -0.0779869684224046,
+     "NiBr2": 25.676276465785996,
+     "stripe": -14.824203546991242
+    },
+    "amp_log": {
+     "HOPG": -2.4724593357303677,
+     "stripe": -2.317777877938582
+    },
+    "betaA_log": 1.6191229135709784,
+    "gamma_log": 2.0170913791707794,
+    "z": 1.9154138495604127,
+    "geometry_ok": false,
+    "methods": {
+     "HOPG": "peaks",
+     "NiBr2": "moire search",
+     "stripe": "moire search"
+    }
+   },
+   "peaks": {
+    "a_pct": {
+     "HOPG": -0.46950871495650137,
+     "NiBr2": -9.370943041659396,
+     "stripe": -2.707500862040446
+    },
+    "angle_deg": {
+     "HOPG": -0.6864509538509367,
+     "NiBr2": 23.106502752719074,
+     "stripe": -13.569574330490795
+    },
+    "amp_log": {
+     "HOPG": 0.5047039217305769,
+     "stripe": 0.5961484452094592
+    },
+    "betaA_log": 0.4295786414235694,
+    "gamma_log": 2.7421493067172245,
+    "z": -0.25896924672803256,
+    "geometry_ok": false,
+    "seconds": 36.40199327468872,
+    "seconds_start": 22.839105129241943,
+    "corr": 0.1449863967344457,
+    "fftcorr": 0.7303346363864324
+   }
+  },
+  {
+   "index": 4,
+   "truth": {
+    "name": "",
+    "layers": [
+     {
+      "name": "HOPG",
+      "type": "honeycomb",
+      "a": 2.485941,
+      "angle": 2.721907,
+      "amplitude": 2.020946
+     },
+     {
+      "name": "NiBr2",
+      "type": "triangular",
+      "a": 3.328462,
+      "angle": 17.51699,
+      "amplitude": 1.0
+     },
+     {
+      "name": "stripe",
+      "type": "stripe",
+      "a": 17.567,
+      "angle": 115.9855,
+      "amplitude": 0.01298303
+     }
+    ],
+    "model": {
+     "order": 3,
+     "beta": 5.084772,
+     "gamma": 11.24981,
+     "z": 1.513445,
+     "work_function": 4.5
+    },
+    "shifts": [
+     [
+      0.822726,
+      0.254361
+     ],
+     [
+      0.786292,
+      0.614247
+     ],
+     [
+      0.686915,
+      0.748737
+     ]
+    ],
+    "drift": [
+     0.029039,
+     -0.016047
+    ],
+    "_note": "shifts and drift come from a fit to an image: the drift distorts the image like a scan distortion and moves the Fourier peaks; remove both lines to get the undistorted model"
+   },
+   "network_only": {
+    "a_pct": {
+     "HOPG": -0.06571267220151222,
+     "NiBr2": 0.0695860245901514,
+     "stripe": 36.5697298716134
+    },
+    "angle_deg": {
+     "HOPG": 0.10564555772039697,
+     "NiBr2": 0.021869632668689576,
+     "stripe": 2.758167444359728
+    },
+    "amp_log": {
+     "HOPG": 0.04747175723498065,
+     "stripe": 0.09211551596889134
+    },
+    "betaA_log": -0.19920980020706036,
+    "gamma_log": -0.14243818543147269,
+    "z": 0.10213415119999181,
+    "geometry_ok": false
+   },
+   "network": {
+    "a_pct": {
+     "HOPG": -0.012555235610534066,
+     "NiBr2": -0.005991961802354062,
+     "stripe": 13.52102629210119
+    },
+    "angle_deg": {
+     "HOPG": -0.003320931349026779,
+     "NiBr2": -0.0026464941664983144,
+     "stripe": 3.6719137960635493
+    },
+    "amp_log": {
+     "HOPG": 0.042935382412199075,
+     "stripe": 0.013960542387155606
+    },
+    "betaA_log": -0.15742871812241743,
+    "gamma_log": -0.1039839649161447,
+    "z": 0.024659400402875065,
+    "geometry_ok": false,
+    "seconds": 54.69718885421753,
+    "seconds_network": 5.319246768951416,
+    "corr": 0.8913807013905064,
+    "fftcorr": 0.9586188883277994
+   },
+   "peaks_start": {
+    "a_pct": {
+     "HOPG": -7.189985287596745,
+     "NiBr2": 0.32297953378166433,
+     "stripe": 39.154627264069156
+    },
+    "angle_deg": {
+     "HOPG": 18.024678352279324,
+     "NiBr2": 0.04633288323557849,
+     "stripe": 63.41445937769117
+    },
+    "amp_log": {
+     "HOPG": -2.1102708640400296,
+     "stripe": 2.388100770649509
+    },
+    "betaA_log": -2.084395508971787,
+    "gamma_log": -2.420350904474209,
+    "z": 0.9865550150608375,
+    "geometry_ok": false,
+    "methods": {
+     "HOPG": "peaks",
+     "NiBr2": "peaks",
+     "stripe": "moire search"
+    }
+   },
+   "peaks": {
+    "a_pct": {
+     "HOPG": -7.418778542238602,
+     "NiBr2": -0.0005366531770412131,
+     "stripe": 50.799063921768116
+    },
+    "angle_deg": {
+     "HOPG": 18.09779209553969,
+     "NiBr2": -0.007450345894998378,
+     "stripe": 64.94465340324271
+    },
+    "amp_log": {
+     "HOPG": -1.9058509748471222,
+     "stripe": 1.1494916808841533
+    },
+    "betaA_log": -1.1624925680244935,
+    "gamma_log": -2.2848388324953333,
+    "z": 0.15510616196644733,
+    "geometry_ok": false,
+    "seconds": 27.431973934173584,
+    "seconds_start": 15.432998895645142,
+    "corr": 0.7301490489738828,
+    "fftcorr": 0.8946594910165907
+   }
+  },
+  {
+   "index": 5,
+   "truth": {
+    "name": "",
+    "layers": [
+     {
+      "name": "HOPG",
+      "type": "honeycomb",
+      "a": 2.453601,
+      "angle": 69.58433,
+      "amplitude": 0.5324788
+     },
+     {
+      "name": "NiBr2",
+      "type": "triangular",
+      "a": 3.95241,
+      "angle": 48.03863,
+      "amplitude": 1.0
+     },
+     {
+      "name": "stripe",
+      "type": "stripe",
+      "a": 31.39389,
+      "angle": 59.24413,
+      "amplitude": 0.02022593
+     }
+    ],
+    "model": {
+     "order": 3,
+     "beta": 0.9063119,
+     "gamma": 0.1759866,
+     "z": 0.3836019,
+     "work_function": 4.5
+    },
+    "shifts": [
+     [
+      0.485424,
+      0.041861
+     ],
+     [
+      0.629167,
+      0.172943
+     ],
+     [
+      0.615894,
+      0.748558
+     ]
+    ],
+    "drift": [
+     0.040788,
+     0.033568
+    ],
+    "_note": "shifts and drift come from a fit to an image: the drift distorts the image like a scan distortion and moves the Fourier peaks; remove both lines to get the undistorted model"
+   },
+   "network_only": {
+    "a_pct": {
+     "HOPG": 0.22636237304349827,
+     "NiBr2": -0.07378950024542474,
+     "stripe": -1.0360382491788611
+    },
+    "angle_deg": {
+     "HOPG": 0.06713984776742166,
+     "NiBr2": -0.008214536972218411,
+     "stripe": -86.29690435987115
+    },
+    "amp_log": {
+     "HOPG": 0.11048463642959372,
+     "stripe": 0.5567254938475483
+    },
+    "betaA_log": 0.2902738972342689,
+    "gamma_log": -0.14655456867339178,
+    "z": 0.15889079382449156,
+    "geometry_ok": false
+   },
+   "network": {
+    "a_pct": {
+     "HOPG": -0.003232026074295735,
+     "NiBr2": 0.005863049964127676,
+     "stripe": -6.031425621211506
+    },
+    "angle_deg": {
+     "HOPG": 0.012349693452037513,
+     "NiBr2": 0.004541477416793782,
+     "stripe": -81.57977029527927
+    },
+    "amp_log": {
+     "HOPG": 0.13963076453506834,
+     "stripe": 0.5872355716357474
+    },
+    "betaA_log": 0.12930710086594585,
+    "gamma_log": -0.08462937248214919,
+    "z": 0.16275319074952688,
+    "geometry_ok": false,
+    "seconds": 78.51956129074097,
+    "seconds_network": 5.2435829639434814,
+    "corr": 0.9278721505462167,
+    "fftcorr": 0.9308260343977466
+   },
+   "peaks_start": {
+    "a_pct": {
+     "HOPG": -6.700025585561564,
+     "NiBr2": -12.21101347226794,
+     "stripe": -19.725341085199698
+    },
+    "angle_deg": {
+     "HOPG": 8.460410500529477,
+     "NiBr2": -29.338625978107192,
+     "stripe": 50.95586504025988
+    },
+    "amp_log": {
+     "HOPG": -0.7764931087160392,
+     "stripe": 1.944778251460871
+    },
+    "betaA_log": -0.3597735755527362,
+    "gamma_log": 1.7373473216446012,
+    "z": 2.116398056776419,
+    "geometry_ok": false,
+    "methods": {
+     "HOPG": "peaks",
+     "NiBr2": "moire search",
+     "stripe": "moire search"
+    }
+   },
+   "peaks": {
+    "a_pct": {
+     "HOPG": -6.986231589230185,
+     "NiBr2": -13.358293589824743,
+     "stripe": -18.29678375108147
+    },
+    "angle_deg": {
+     "HOPG": 8.482668587982701,
+     "NiBr2": -29.983953828801386,
+     "stripe": 53.631574324790506
+    },
+    "amp_log": {
+     "HOPG": 0.36348852301782913,
+     "stripe": 1.3201596637972055
+    },
+    "betaA_log": 3.0152784611320373,
+    "gamma_log": 3.3346969018959554,
+    "z": 0.16739220638778574,
+    "geometry_ok": false,
+    "seconds": 35.066813468933105,
+    "seconds_start": 21.95510745048523,
+    "corr": 0.15268481548035598,
+    "fftcorr": 0.7812209693210121
+   }
+  }
+ ]
+}

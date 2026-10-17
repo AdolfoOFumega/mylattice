@@ -9,17 +9,25 @@ import panel as pn
 from ...analysis import fourier_power
 from ...heterostructure import ANGLE_PERIOD, moire
 from ..help import info, tip
+from ..state import aliased_layers
 from ..views import MapView, system_groups
 from ..workers import LatestOnly
 
-PREVIEW_PIXELS = 160
+PREVIEW_PIXELS = 160          # fewest pixels of a preview (more when the FFT range needs them, up to the full grid)
 
 
-def render(system, size, pixels, preview=False):
-    """Simulated image, its Fourier power and the peaks of the model (preview: fast, lower resolution)."""
+def preview_pixels(size, pixels, kmax=None):
+    """Pixels of a preview: few, but enough for the FFT range kmax (Nyquist pi / dx >= kmax), at most `pixels`."""
+    need = int(np.ceil(1.05 * size * kmax / np.pi)) if kmax else 0
+    return int(min(int(pixels), max(PREVIEW_PIXELS, need)))
+
+
+def render(system, size, pixels, preview=False, kmax=None):
+    """Simulated image, its Fourier power and the peaks of the model (preview: fast; a lower resolution that still
+    covers the FFT range kmax)."""
     t0 = time.perf_counter()
     if preview:
-        pixels = min(int(pixels), PREVIEW_PIXELS)
+        pixels = preview_pixels(size, pixels, kmax)
         sim = system.simulate(size=size, pixels=pixels, prune_tol=1e-4, single_precision=True)
         logp, kx, ky = fourier_power(sim.image, sim.dx, window=True, pad=1)
     else:
@@ -74,17 +82,24 @@ class MapPair:
         self.real.set_cmap(s.cmap_stm)
         self.fft.set_cmap(s.cmap_fft)
         self.real.set_real(r["image"], r["dx"])
-        kmax = s.effective_kmax(r["dx"])
+        kmax = s.effective_kmax()                       # the range of the full grid, also for previews (no jumps)
         self.fft.set_fft(r["logp"], r["kx"], r["ky"], kmax, s.fft_contrast)
         self.redraw_circles()
-        self.timing.object = (f"{r['image'].shape[0]} px, {1e3 * r['seconds']:.0f} ms"
-                              + (" (preview)" if r["preview"] else ""))
+        text = f"{r['image'].shape[0]} px, {1e3 * r['seconds']:.0f} ms" + (" (preview)" if r["preview"] else "")
+        dx = s.size / s.pixels
+        folded = aliased_layers(r["system"], dx)
+        if folded:
+            names = ", ".join(f"{n} (|g| = {q:.2f} 1/Å)" for n, q in folded)
+            text += (f"  \n⚠ The pixel ({dx:.2f} Å) is too coarse for the first-order peaks of {names}: they lie "
+                     f"beyond the Nyquist wavevector {np.pi / dx:.2f} 1/Å and fold back into the FFT. Use more "
+                     f"pixels or a smaller scan (page 1 · System, Scan).")
+        self.timing.object = text
 
     def redraw_circles(self):
         r = self.last
         if r is None:
             return
-        kmax = self.state.effective_kmax(r["dx"])
+        kmax = self.state.effective_kmax()
         groups = system_groups(r["system"], r["peaks"], kmax, min_amplitude=float(_w(self.min_amp).value))
         self.fft.set_circles(groups)
         hidden = set(range(1, 8)) - set(_w(self.orders).value)
@@ -221,7 +236,7 @@ class ExplorePage:
 
     def refresh(self, preview=False):
         s = self.state
-        args = (s.system.copy(), s.size, s.pixels, preview)
+        args = (s.system.copy(), s.size, s.pixels, preview, s.effective_kmax())
         if self.tabs.active == 0:
             self.static_runner.submit(args)
         else:
@@ -361,7 +376,7 @@ class ExplorePage:
         name = _w(self.dyn_layer).value
         if name:
             system.layer(name).angle = float(_w(self.dyn_angle).value)
-        return (system, self.state.size, self.state.pixels, preview)
+        return (system, self.state.size, self.state.pixels, preview, self.state.effective_kmax())
 
     def _on_dyn_angle(self, event):
         if self._busy:

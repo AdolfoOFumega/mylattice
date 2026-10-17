@@ -15,6 +15,19 @@ def first_order_kmax(system):
     return longest
 
 
+def aliased_layers(system, dx):
+    """[(layer name, |g1|)] of the layers whose first-order peaks lie beyond the Nyquist wavevector pi / dx of a
+    grid of pixel size dx (they fold back into the FFT of the image)."""
+    nyquist = np.pi / dx
+    out = []
+    for layer, lattice in zip(system.layers, system.lattices()):
+        g = np.asarray(lattice.first_shell_neighbors, dtype=float).reshape(-1, 2)
+        q = float(np.hypot(g[:, 0], g[:, 1]).max()) if len(g) else 0.0
+        if q > nyquist:
+            out.append((layer.name, q))
+    return out
+
+
 class AppState(param.Parameterized):
     """The system of step 1, the display settings, and the data / network / result of the inference."""
 

@@ -45,7 +45,9 @@ TOOLTIPS = {
     "cmap_stm": "Colormap of the real-space images (paper: Blues_r).",
     "cmap_fft": "Colormap of the Fourier power (paper: inverted grey, gray_r: black peaks on white).",
     "kmax": "Largest wavevector shown in the FFT panels (1/Angstrom); 'auto' shows a bit more than the first-order "
-            "peaks of the system.",
+            "peaks of the system. Lower it to zoom on the moire peaks. It cannot exceed the Nyquist wavevector "
+            "pi / pixel of the scan: for atomic lattices use enough pixels (pixel < pi / |g1|, e.g. < 1 A for "
+            "graphene).",
     "kmax_auto": "Choose the FFT range automatically from the first-order peaks of the system.",
     "fft_contrast": "Grey-scale range of the FFT in percentiles of the shown region (lower: background, upper: peaks).",
     # ------------------------------------------------------------------ explore
@@ -69,7 +71,8 @@ TOOLTIPS = {
     "dyn_layer": "Layer whose angle is varied with the slider; all other parameters stay fixed.",
     "dyn_range": "Half-width of the angle range of the slider around the current angle (degrees).",
     "dyn_angle": "Angle of the chosen layer: drag to see the moire pattern change in real time (a fast preview while "
-                 "dragging, full resolution when released).",
+                 "dragging, full resolution when released). The FFT range is set on page 1 (Display: automatic "
+                 "FFT range or kmax).",
     "dyn_player": "Animate the angle through the range of the slider.",
     "dyn_apply": "Keep this angle in the system (System page and Static view).",
     "export_png": "Download the image and its FFT with the circled harmonics in the style of the paper (PNG).",

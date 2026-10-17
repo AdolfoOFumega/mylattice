@@ -132,6 +132,14 @@ class MapView:
             legend = self.fig.legend[0]
             items = {id(item.renderers[0]): item for item in legend.items if item.renderers}
             legend.items = [items[id(self.groups[label][1])] for label in groups if id(self.groups[label][1]) in items]
+        # drawing order: the image, the circles from the highest order down (first-order circles on top, not hidden
+        # by the satellites around them), then the measured peaks and the box
+        circles = [self.groups[label][1] for label in sorted(self.groups, key=lambda l: (-_order_of(l), l))]
+        ids = {id(r) for r in circles}
+        others = [r for r in self.fig.renderers if id(r) not in ids]
+        order = others[:1] + circles + others[1:]
+        if [id(r) for r in order] != [id(r) for r in self.fig.renderers]:
+            self.fig.renderers = order
         self._apply_visibility()
 
     @locked

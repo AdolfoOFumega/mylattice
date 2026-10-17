@@ -136,6 +136,28 @@ def test_changing_the_system_replaces_the_circles_and_the_legend(app):
     assert {"g1 top", "g1 bottom"} <= set(labels) and not any("NiBr2" in l or "HOPG" in l for l in labels)
     assert set(fig.groups) == set(labels)
     assert len(fig.hover.renderers) == len(labels)
+    drawn = [r for r in fig.fig.renderers if any(r is g[1] for g in fig.groups.values())]
+    assert drawn[-1] in (fig.groups["g1 top"][1], fig.groups["g1 bottom"][1])     # first order drawn on top
+
+
+def test_previews_keep_the_fft_range_of_the_full_grid(app):
+    from mylattice.gui.pages.explore import render
+    s = app.state
+    hbn, settings = load_system("graphene_hbn")                         # 40 nm, 512 px: |g1| = 2.95 1/A
+    s.set_system(hbn, size=settings["size"], pixels=settings["pixels"])
+    kmax = s.effective_kmax()
+    assert kmax > 2.95
+    r = render(s.system.copy(), s.size, s.pixels, preview=True, kmax=kmax)
+    assert np.pi / r["dx"] >= kmax                                       # the preview reaches the atomic peaks
+    app.explore.tabs.active = 1
+    maps = app.explore.dyn_maps
+    app.explore.dyn_runner.run_now(app.explore._dyn_args(preview=True))
+    assert maps.fft.fig.x_range.end == pytest.approx(kmax)
+    assert {"g1 graphene", "g1 hBN"} <= set(maps.fft.groups)
+    assert "too coarse" not in maps.timing.object
+    s.set_system(hbn, size=settings["size"], pixels=128)                 # 3.1 A pixels: the atomic peaks fold
+    app.explore.dyn_runner.run_now(app.explore._dyn_args(preview=False))
+    assert "too coarse for the first-order peaks of graphene" in maps.timing.object
 
 
 def test_data_tab_with_a_synthetic_scan_and_a_file(app, tmp_path):

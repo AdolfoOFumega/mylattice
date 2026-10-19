@@ -42,7 +42,8 @@ def main():
     os.makedirs(args.out, exist_ok=True)
     manifest = {"description": "Trained networks of the paper 'Machine-learning inference of high-order moire "
                                "modulations in van der Waals heterostructures' (mylattice.ml). Unpack into "
-                               "examples/paper/ml/ of the mylattice repository; see docs/ml_inference.md.",
+                               "Documents/mylattice/networks (found automatically) or examples/paper/ml/ of the "
+                               "mylattice repository; see docs/ml_inference.md.",
                 "networks": []}
     for entry in args.entries:
         name, _, rest = entry.partition("=")

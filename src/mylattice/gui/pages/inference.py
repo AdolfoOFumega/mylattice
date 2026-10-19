@@ -50,7 +50,8 @@ class DataTab:
         _w(self.file).param.watch(self._on_upload, "value")
         last = settings.load().get("last_path", "")
         self.path = tip(pn.widgets.TextInput(name="or the path of the file on this computer", value=last,
-                                             placeholder="/path/to/scan.sxm", width=420), "data_path")
+                                             placeholder="full path of the scan file (.sxm, .dat, ...)",
+                                             width=420), "data_path")
         self.load = tip(pn.widgets.Button(name="Load", button_type="primary", width=90), "data_load")
         self.load.on_click(self._on_path)
         self.example = tip(pn.widgets.Button(name="Synthetic scan of my system", button_type="light", width=230),
@@ -380,10 +381,12 @@ class NetworkTab:
         self.overview = pn.pane.DataFrame(None, index=False, sizing_mode="stretch_width",
                                           styles={"font-size": "0.85em"})
         self.details = pn.pane.Markdown("", sizing_mode="stretch_width")
+        from ...ml.networks import documents_networks_folder
         self.paper_hint = pn.pane.Alert(
             "**The networks of the paper** (Fig. 1 bilayer, NiBr₂/HOPG, SnTe/NbSe₂, TaSe₂/HOPG) are not part of the "
-            "repository: they are distributed separately (Zenodo, with the paper). Unpack them and add their folder "
-            "(the one with manifest.json) as a new line above, then press *Search again*: it is remembered.",
+            "code: they are distributed separately (Zenodo, with the paper). Unpack them into "
+            f"`{documents_networks_folder()}` (found automatically; press *Search again*), or add the folder "
+            "where they are as a new line above: it is remembered.",
             alert_type="info", sizing_mode="stretch_width")
         self.chosen = pn.pane.Markdown("_no network chosen_")
         state.param.watch(lambda e: self.refresh_checks(), ["image", "version"])

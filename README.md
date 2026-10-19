@@ -84,8 +84,8 @@ analysis.compare(analysis.load("scan.sxm", channel="Z"), system, out="comparison
 ## Trained networks
 
 The networks of the paper (NiBr₂/HOPG, SnTe/NbSe₂, TaSe₂/HOPG and the two-lattice system of Fig. 1) will be
-published with the paper. Unpack them anywhere and add the folder in the GUI (Inference → Network), or set the
-environment variable `MYLATTICE_NETWORKS` to it. New networks, for your system and field of view, can be trained
+published with the paper. Unpack them into `Documents/mylattice/networks` (found automatically), or anywhere and
+add the folder in the GUI (3 · Inference → Network), or set the environment variable `MYLATTICE_NETWORKS` to it. New networks, for your system and field of view, can be trained
 from the GUI on a computer cluster ([docs/gui.md](docs/gui.md#training-on-a-cluster)) or with `mylattice-ml`
 ([docs/ml_inference.md](docs/ml_inference.md)).
 

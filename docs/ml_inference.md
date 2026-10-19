@@ -26,7 +26,8 @@ With the trained networks of the paper (below), **no GPU is needed** to analyse 
 ## Trained networks of the paper
 
 The networks used in the paper will be published with it (Zenodo; the DOI will be added here). They are packaged
-by `tools/package_networks.py` as a folder that unpacks into `examples/paper/ml/`:
+by `tools/package_networks.py` as a folder to unpack into `Documents/mylattice/networks` (found automatically by the
+GUI and `mylattice.ml.networks.scan`) or into `examples/paper/ml/` of the repository:
 
 ```
 examples/paper/ml/

@@ -182,6 +182,29 @@ def _fake_network(folder, system, size=100.0, name="net"):
     return run
 
 
+def test_default_network_folders_and_an_unpacked_release(tmp_path, monkeypatch):
+    import shutil
+    import platformdirs
+    from mylattice.ml import networks
+    monkeypatch.setattr(platformdirs, "user_documents_dir", lambda *a, **k: str(tmp_path / "Documents"))
+    monkeypatch.setattr(platformdirs, "user_data_dir", lambda *a, **k: str(tmp_path / "data"))
+    monkeypatch.delenv("MYLATTICE_NETWORKS", raising=False)
+    folders = networks.default_folders()
+    docs = str(tmp_path / "Documents" / "mylattice" / "networks")
+    assert folders[0] == docs and folders[1].startswith(str(tmp_path / "data"))
+    assert all(os.path.isdir(f) for f in folders[2:])          # the checkout folder only when it exists
+    # the paper networks unpacked into Documents/mylattice/networks, in their own folder (as from the zip)
+    release = tmp_path / "Documents" / "mylattice" / "networks" / "mylattice_paper_networks"
+    run = _fake_network(tmp_path / "build", nibr2(), size=100.0, name="nibr2_net")
+    (release / "runs" / "nibr2_net").mkdir(parents=True)
+    shutil.copy(run / "config.yaml", release / "nibr2_net.yaml")
+    shutil.copy(run / "best.pt", release / "runs" / "nibr2_net" / "best.pt")
+    (release / "manifest.json").write_text(json.dumps({"networks": [
+        {"name": "nibr2_net", "config": "nibr2_net.yaml", "file": "runs/nibr2_net/best.pt"}]}))
+    found = networks.scan()
+    assert [(n.name, n.source) for n in found] == [("nibr2_net", "release")]
+
+
 def test_registry_scans_and_checks(tmp_path):
     from mylattice.ml.networks import check, scan
     _fake_network(tmp_path, nibr2(), size=100.0, name="nibr2_net")

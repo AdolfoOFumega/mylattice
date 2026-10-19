@@ -275,8 +275,8 @@ print(scan.image("Z forward"))
 # with realistic STM artifacts. It then estimates all parameters of a scan within seconds; a **refinement** against
 # the image (the protocol of the paper, 1–2 minutes on a laptop) gives the most accurate values with calibrated
 # 68 % intervals. The networks of the paper are distributed separately (see the README); this section is skipped if
-# none is installed. Set the environment variable `MYLATTICE_NETWORKS` to the folder where you unpacked them, or
-# add the folder in the GUI.
+# none is installed. Unpack them into `Documents/mylattice/networks` (found automatically), set the environment
+# variable `MYLATTICE_NETWORKS` to the folder where you unpacked them, or add the folder in the GUI.
 
 # %%
 from mylattice.ml.networks import check, scan as scan_networks

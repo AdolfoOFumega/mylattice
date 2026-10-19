@@ -28,6 +28,7 @@ def fresh(tmp_path, monkeypatch):
     import platformdirs                                                    # keep the user's GUI settings untouched
     monkeypatch.setattr(platformdirs, "user_config_dir", lambda *a, **k: str(tmp_path / "config"))
     monkeypatch.setattr(platformdirs, "user_data_dir", lambda *a, **k: str(tmp_path / "data"))
+    monkeypatch.setattr(platformdirs, "user_documents_dir", lambda *a, **k: str(tmp_path / "Documents"))
     return App()
 
 

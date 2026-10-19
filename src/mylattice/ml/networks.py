@@ -36,15 +36,29 @@ def user_networks_folder():
 SHORT_TRAINING = 10000                                     # fewer steps: a test of the training chain (pilot)
 
 
+def documents_networks_folder():
+    """Folder in the documents of the user where networks can be put by hand (e.g. the unpacked networks of the
+    paper): Documents/mylattice/networks on Linux, Windows and macOS. Searched by default, not created."""
+    try:
+        from platformdirs import user_documents_dir
+        base = user_documents_dir()
+    except ImportError:                                      # pragma: no cover
+        base = os.path.join(os.path.expanduser("~"), "Documents")
+    return os.path.join(base, "mylattice", "networks")
+
+
 def default_folders(environment=True):
-    """Folders searched for networks: the user folder, $MYLATTICE_NETWORKS (several separated by os.pathsep;
-    environment=False leaves them out) and examples/paper/ml of a source checkout."""
-    folders = [user_networks_folder()]
+    """Folders searched for networks: Documents/mylattice/networks (networks put there by hand), the folder of
+    the networks trained or downloaded by the GUI, $MYLATTICE_NETWORKS (several separated by os.pathsep;
+    environment=False leaves them out) and examples/paper/ml of a source checkout (when it exists)."""
+    folders = [documents_networks_folder(), user_networks_folder()]
     env = os.environ.get("MYLATTICE_NETWORKS") if environment else None
     if env:
         folders += [f for f in env.split(os.pathsep) if f]
     here = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-    folders.append(os.path.join(here, "examples", "paper", "ml"))
+    checkout = os.path.join(here, "examples", "paper", "ml")
+    if os.path.isdir(checkout):                              # not for an installed package (site-packages)
+        folders.append(checkout)
     return folders
 
 
@@ -137,18 +151,23 @@ def _read_yaml(path):
 
 
 def scan(folders=None):
-    """NetworkInfo of every network found in the folders (default: default_folders()), without loading them."""
+    """NetworkInfo of every network found in the folders (default: default_folders()), without loading them.
+    A release (manifest.json) is found in a folder or in its subfolders (e.g. an unpacked zip in its own folder)."""
     found, seen = [], set()
     for folder in folders or default_folders():
         if not folder or not os.path.isdir(folder):
             continue
-        manifest = os.path.join(folder, "manifest.json")
-        if os.path.exists(manifest):
+        releases = [folder] + [os.path.join(folder, d) for d in sorted(os.listdir(folder))
+                               if not d.startswith(".") and os.path.isdir(os.path.join(folder, d))]
+        for release in releases:
+            manifest = os.path.join(release, "manifest.json")
+            if not os.path.exists(manifest):
+                continue
             with open(manifest) as f:
                 entries = json.load(f).get("networks", [])
             for e in entries:
-                ckpt = os.path.join(folder, e["file"])
-                cfg = os.path.join(folder, e["config"])
+                ckpt = os.path.join(release, e["file"])
+                cfg = os.path.join(release, e["config"])
                 if os.path.exists(ckpt) and os.path.exists(cfg) and os.path.abspath(ckpt) not in seen:
                     seen.add(os.path.abspath(ckpt))
                     found.append(NetworkInfo(e["name"], cfg, ckpt, _read_yaml(cfg), "release", e.get("sha256"),

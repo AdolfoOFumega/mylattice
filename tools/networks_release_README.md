@@ -1,8 +1,8 @@
 # Trained networks of the paper "Machine-learning inference of high-order moiré modulations in van der Waals heterostructures"
 
 Networks of the machine-learning inference of mylattice (`mylattice.ml`): neural-network inference plus refinement.
-Unpack this folder anywhere and add it in the GUI (Inference -> Network) or set `MYLATTICE_NETWORKS` to it; or unpack
-it into `examples/paper/ml/` of the repository. Each configuration finds its network in `runs/<name>/`, next to
+Unpack this folder into `Documents/mylattice/networks` (found automatically), or anywhere and add it in the GUI
+(3 · Inference -> Network) or set `MYLATTICE_NETWORKS` to it; or unpack it into `examples/paper/ml/` of the repository. Each configuration finds its network in `runs/<name>/`, next to
 `refine_calibration.json` (calibrated uncertainties of the refinement). The step-2 networks are the optional second
 networks trained for the images of the paper.
 

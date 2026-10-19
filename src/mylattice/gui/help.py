@@ -112,9 +112,9 @@ TOOLTIPS = {
     "data_peaks": "Detect the peaks of the FFT of the scan alone (x: local maxima above the background) and list each "
                   "with the nearest predicted harmonic of the system of step 1 and its offset.",
     # ------------------------------------------------------------------ inference: network
-    "net_folders": "Folders searched for trained networks (one per line): your networks folder (trained or "
-                   "downloaded here), examples/paper/ml of the code and the folders you add, e.g. the unpacked "
-                   "networks of the paper (remembered for the next sessions).",
+    "net_folders": "Folders searched for trained networks (one per line): Documents/mylattice/networks (put "
+                   "networks there by hand, e.g. the unpacked networks of the paper), the folder of the networks "
+                   "trained or downloaded here, and the folders you add (remembered for the next sessions).",
     "net_add_folder": "Add a folder with networks (e.g. the unpacked paper networks).",
     "net_table": "Trained networks found, with whether they fit your scan (field of view, pixel size) and your system "
                  "(lattice types). Select one to use it.",

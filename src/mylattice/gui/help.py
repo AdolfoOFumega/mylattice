@@ -50,7 +50,10 @@ TOOLTIPS = {
             "peaks of the system. Lower it to zoom on the moire peaks. It cannot exceed the Nyquist wavevector "
             "pi / pixel of the scan: for atomic lattices use enough pixels (pixel < pi / |g1|, e.g. < 1 A for "
             "graphene).",
-    "kmax_auto": "Choose the FFT range automatically from the first-order peaks of the system.",
+    "kmax_auto": "Choose the FFT range automatically: 1.3 times the first-order peaks (where the moire and its "
+                 "satellites are); for a single lattice, up to its visible higher-order Bragg peaks (they lie at "
+                 "sqrt(3), 2, sqrt(7), ... times the first-order wavevector). The vacuum decay z damps them: z = 0 "
+                 "shows them at full strength.",
     "fft_contrast": "Grey-scale range of the FFT in percentiles of the shown region (lower: background, upper: peaks).",
     # ------------------------------------------------------------------ explore
     "beta": "Nonlinearity beta: the order-n terms are weighted by beta^(n-1)/n!. Larger beta = stronger harmonics and "

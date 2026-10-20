@@ -60,6 +60,7 @@ def test_a_new_session_starts_with_one_triangular_lattice(fresh):
     r = fresh.explore.static_runner.run_now((s.copy(), fresh.state.size, fresh.state.pixels, False))
     assert r["image"].shape == (fresh.state.pixels, fresh.state.pixels)
     assert set(fresh.explore.static_maps.fft.groups) <= {"g1 lattice", "g2", "g3"}       # nothing of an example
+    assert fresh.state.effective_kmax() > 1.73 * 2.418                     # the higher-order Bragg peaks are shown
     fresh.system.remove_editor(fresh.system.editors[0])                    # the last layer stays
     assert len(fresh.state.system.layers) == 1
 

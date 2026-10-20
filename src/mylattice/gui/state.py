@@ -72,10 +72,19 @@ class AppState(param.Parameterized):
         self.version += 1
 
     def effective_kmax(self, dx=None):
-        """FFT range: the chosen kmax, or 1.3 times the first-order wavevectors (within Nyquist)."""
+        """FFT range: the chosen kmax, or automatic (within Nyquist): 1.3 times the first-order wavevectors, where the
+        moire and its satellites are; for a system of a single layer (no moire) up to its visible higher-order
+        harmonics, the Bragg peaks of the higher Brillouin zones (relative amplitude >= 0.2 %)."""
         dx = dx or self.size / self.pixels
         nyquist = np.pi / dx
         if not self.kmax_auto:
             return float(min(self.kmax, nyquist))
         first = first_order_kmax(self.system)
-        return float(min(nyquist, 1.3 * first)) if first > 0 else float(nyquist)
+        if first <= 0:
+            return float(nyquist)
+        kmax = 1.3 * first
+        if len(self.system.layers) == 1 and self.system.order > 1:
+            peaks = self.system.peaks(min_amplitude=2e-3, max_q=nyquist)
+            if len(peaks["q_abs"]):
+                kmax = max(kmax, 1.1 * float(np.max(peaks["q_abs"])))
+        return float(min(nyquist, kmax))

@@ -39,7 +39,8 @@ def render(system, size, pixels, preview=False, kmax=None):
 
 
 def pair_readout(system, focus=None):
-    """Markdown lines with the twist and the longest moire period of every pair of untied atomic layers."""
+    """Markdown lines with the twist and the longest moire of every pair of untied atomic layers: its period (the
+    distance between equivalent stackings) and the row spacing where its FFT peak is."""
     layers = [l for l in system.layers if l.tie is None and l.lattice_type != "stripe"]
     lines = []
     for i, li in enumerate(layers):
@@ -49,10 +50,17 @@ def pair_readout(system, focus=None):
             info_ = moire(system, li.name, lj.name)
             if info_ is None:
                 continue
-            period = info_["period"]
-            lines.append(f"**{lj.name} vs {li.name}**: twist {info_['twist']:+.3f}°, moiré period "
-                         + (f"{period / 10:.3f} nm" if np.isfinite(period) else "∞")
-                         + f" (direction {info_['angle']:.1f}°)")
+            spacing, constant = info_["period"], info_["lattice_constant"]
+            if not np.isfinite(spacing):
+                what = "no moiré (identical lattices)"
+            elif spacing <= max(system.geometry(li)[0], system.geometry(lj)[0]):
+                what = "no long-period moiré (the lattice constants are too different)"
+            elif constant is not None:
+                what = (f"moiré period {constant / 10:.3f} nm (FFT peak at the row spacing {spacing / 10:.3f} nm, "
+                        f"direction {info_['angle']:.1f}°)")
+            else:
+                what = f"moiré row spacing {spacing / 10:.3f} nm (direction {info_['angle']:.1f}°)"
+            lines.append(f"**{lj.name} vs {li.name}**: twist {info_['twist']:+.3f}°, {what}")
     return "  \n".join(lines) or "_no pair of atomic lattices_"
 
 
@@ -373,11 +381,14 @@ class ExplorePage:
         table = self._sim()["sim"].harmonics(min_amplitude=1e-3)
         text = io.StringIO()
         w = csv.writer(text)
-        w.writerow(["kx_1/A", "ky_1/A", "q_1/A", "period_A", "angle_deg", "order", "kind", "layers", "label",
-                    "relative_amplitude"])
+        system = self._sim()["system"]
+        w.writerow(["kx_1/A", "ky_1/A", "q_1/A", "row_spacing_A", "lattice_constant_A", "angle_deg", "order", "kind",
+                    "layers", "label", "relative_amplitude"])
         for r in table:
-            w.writerow([f"{r['kx']:.6f}", f"{r['ky']:.6f}", f"{r['q']:.6f}", f"{r['period']:.4f}", f"{r['angle']:.3f}",
-                        r["order"], r["kind"], "+".join(r["layers"]), r["label"], f"{r['amplitude']:.6g}"])
+            a = _lattice_constant(system, r)
+            w.writerow([f"{r['kx']:.6f}", f"{r['ky']:.6f}", f"{r['q']:.6f}", f"{r['period']:.4f}",
+                        "" if a is None else f"{a:.4f}", f"{r['angle']:.3f}", r["order"], r["kind"],
+                        "+".join(r["layers"]), r["label"], f"{r['amplitude']:.6g}"])
         return io.BytesIO(text.getvalue().encode("utf-8"))
 
     def _py(self):
@@ -453,18 +464,38 @@ class ExplorePage:
         self.dyn_readout.object = pair_readout(r["system"], focus=name)
 
 
+ROW_SPACING = "row spacing d (Å)"
+LATTICE_CONSTANT = "lattice constant a (Å)"
+
+
+def _lattice_constant(system, row):
+    """Lattice constant behind a first-order peak of one layer (2 d / sqrt(3) for hexagonal lattices), else None."""
+    from ...heterostructure import lattice_constant_of_peak
+    layers = row["layers"]
+    if not isinstance(layers, (tuple, list)):                # assign_peaks joins the layers with "+"
+        layers = tuple(filter(None, str(layers).split("+")))
+    if row.get("order") != 1 or len(layers) != 1:
+        return None
+    try:
+        return lattice_constant_of_peak(system.layer(layers[0]).lattice_type, row["period"])
+    except KeyError:
+        return None
+
+
 def _empty_table():
     import pandas as pd
-    return pd.DataFrame({"order": [], "kind": [], "origin": [], "period (Å)": [], "|q| (1/Å)": [], "angle (°)": [],
-                         "amplitude": []})
+    return pd.DataFrame({"order": [], "kind": [], "origin": [], ROW_SPACING: [], LATTICE_CONSTANT: [],
+                         "|q| (1/Å)": [], "angle (°)": [], "amplitude": []})
 
 
 def _harmonics_frame(sim, n=300):
     import pandas as pd
     rows = sim.harmonics(min_amplitude=1e-3).rows[:n]
+    consts = [_lattice_constant(sim.system, r) for r in rows]
     return pd.DataFrame({"order": [r["order"] for r in rows], "kind": [r["kind"] for r in rows],
                          "origin": [r["label"] for r in rows],
-                         "period (Å)": [round(r["period"], 3) for r in rows],
+                         ROW_SPACING: [round(r["period"], 3) for r in rows],
+                         LATTICE_CONSTANT: ["" if a is None else round(a, 3) for a in consts],
                          "|q| (1/Å)": [round(r["q"], 4) for r in rows],
                          "angle (°)": [round(r["angle"], 2) for r in rows],
                          "amplitude": [round(r["amplitude"], 5) for r in rows]})

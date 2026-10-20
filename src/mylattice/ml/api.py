@@ -35,7 +35,8 @@ PERIODS = {"triangular": 60.0, "honeycomb": 60.0, "square": 90.0, "rectangular":
 QUANTITY = {"a": ("lattice constant a", "A"), "b": ("lattice constant b", "A"), "angle": ("orientation", "deg"),
             "twist": ("twist", "deg"), "A": ("amplitude", ""), "beta": ("nonlinearity beta", ""),
             "gamma": ("coupling gamma", ""), "z": ("vacuum decay z", "A"), "drift": ("scan drift", ""),
-            "moire": ("moire period", "A"), "ratio": ("lattice-constant ratio", ""), "a_cal": ("calibrated a", "A")}
+            "moire_a": ("moire period (lattice constant)", "A"), "moire": ("moire row spacing (FFT peak)", "A"),
+            "ratio": ("lattice-constant ratio", ""), "a_cal": ("calibrated a", "A")}
 
 
 class Cancelled(Exception):
@@ -236,7 +237,7 @@ class InferenceResult:
         row("z", "z", "", self.params["z"], *(scalar_iv.get("z") or (None, None)))
         for key, value in self.derived.items():
             kind, _, layer = key.partition(".")
-            if kind in ("moire", "ratio", "a_cal"):
+            if kind in ("moire_a", "moire", "ratio", "a_cal"):
                 row(key, kind, layer, value, note="derived")
         self.estimates = rows
 

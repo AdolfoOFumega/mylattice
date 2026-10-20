@@ -249,8 +249,11 @@ class DataTab:
             return None, None
         rows = assign_peaks(peaks, system.harmonics(min_amplitude=1e-3, max_q=kmax))
         import pandas as pd
+        from .explore import LATTICE_CONSTANT, ROW_SPACING, _lattice_constant
+        consts = [_lattice_constant(system, r) for r in rows]
         table = pd.DataFrame({
-            "|k| (1/Å)": [round(r["q"], 4) for r in rows], "period (Å)": [round(r["period"], 3) for r in rows],
+            "|k| (1/Å)": [round(r["q"], 4) for r in rows], ROW_SPACING: [round(r["period"], 3) for r in rows],
+            LATTICE_CONSTANT: ["" if a is None else round(a, 3) for a in consts],
             "angle (°)": [round(r["angle"], 2) for r in rows], "S/N": [round(r["snr"], 1) for r in rows],
             "nearest harmonic of the system": [r["label"] for r in rows],
             "offset (1/Å)": ["" if not np.isfinite(r["distance"]) else round(r["distance"], 4) for r in rows],

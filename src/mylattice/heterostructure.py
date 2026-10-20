@@ -408,8 +408,13 @@ class Heterostructure:
             for lj in lattices[i + 1:]:
                 info = moire(self, li.name, lj.name)
                 if info is not None and info["period"] > max(self.geometry(li)[0], self.geometry(lj)[0]):
-                    pairs.append(f"  {lj.name} rotated by {info['twist']:+.3f} deg relative to {li.name}: longest "
-                                 f"moire period {info['period']:.2f} A (wavevector at {info['angle']:.1f} deg)")
+                    if info["lattice_constant"] is not None:
+                        what = (f"moire period (lattice constant) {info['lattice_constant']:.2f} A, FFT peak at the "
+                                f"row spacing {info['period']:.2f} A")
+                    else:
+                        what = f"moire row spacing {info['period']:.2f} A"
+                    pairs.append(f"  {lj.name} rotated by {info['twist']:+.3f} deg relative to {li.name}: {what} "
+                                 f"(wavevector at {info['angle']:.1f} deg)")
         if pairs:
             lines.append("  moire of the atomic lattices (difference of first-shell wavevectors):")
             lines += pairs
@@ -549,12 +554,21 @@ class Heterostructure:
                    shifts=fit.get("frac"), drift=fit.get("drift"), name=fit.get("name", ""))
 
 
+def lattice_constant_of_peak(lattice_type, spacing):
+    """Lattice constant behind a first-order peak of row spacing `spacing`: 2 d / sqrt(3) for a hexagonal
+    (triangular or honeycomb) lattice, d for a square or rectangular lattice (a or b) and for a stripe."""
+    return float(spacing) * (2.0 / np.sqrt(3.0) if lattice_type in ("triangular", "honeycomb") else 1.0)
+
+
 def moire(system, first, second):
     """
-    Longest first-order moire period between two layers (differences of their first-shell wavevectors).
+    Longest first-order moire between two layers (differences of their first-shell wavevectors).
 
-    Returns {'twist': relative angle reduced to the lattice period (deg), 'period' (A), 'angle' (deg), 'q' (1/A)},
-    or None if one of the layers is a stripe without a partner direction.
+    Returns {'twist': relative angle reduced to the lattice period (deg), 'period': row spacing 2 pi / |q| of the
+    moire wave (A; where its FFT peak is), 'lattice_constant': the moire period in the usual sense, the distance
+    between equivalent stackings (A: 2 / sqrt(3) times the row spacing for two hexagonal lattices, the row spacing
+    for two square lattices, None otherwise), 'angle' (deg), 'q' (1/A)}, or None if one of the layers is a stripe
+    without a partner direction.
     """
     li, lj = system.layer(first), system.layer(second)
     lat = {l.name: lat for l, lat in zip(system.layers, system.lattices())}
@@ -575,7 +589,15 @@ def moire(system, first, second):
     if ANGLE_PERIOD.get(lj.lattice_type, 60.0) != period:
         period = 360.0
     twist = (system.geometry(lj)[2] - system.geometry(li)[2] + period / 2) % period - period / 2
-    return {"twist": float(twist), "period": float(2 * np.pi / k[i]),
+    spacing = float(2 * np.pi / k[i])
+    types = {li.lattice_type, lj.lattice_type}
+    if types <= {"triangular", "honeycomb"}:
+        constant = spacing * 2.0 / np.sqrt(3.0)              # hexagonal moire: rows sqrt(3)/2 of its period apart
+    elif types == {"square"}:
+        constant = spacing
+    else:
+        constant = None
+    return {"twist": float(twist), "period": spacing, "lattice_constant": None if constant is None else float(constant),
             "angle": float(np.degrees(np.arctan2(diff[i, 1], diff[i, 0])) % 180.0), "q": float(k[i])}
 
 
@@ -586,7 +608,8 @@ class HarmonicTable:
     Columns (attributes are arrays; `rows` gives dicts):
         kx, ky    wavevector (1/Angstrom, in radians: q = 2 pi / period)
         q         |q|
-        period    real-space period 2 pi / |q| (Angstrom)
+        period    real-space period 2 pi / |q| (Angstrom): the row spacing of the plane wave (for a first-order
+                  peak of a hexagonal lattice sqrt(3)/2 of its lattice constant)
         angle     direction of q (degrees, 0-180)
         order     lowest order that produces the peak (1 = primary lattice, 2 = second order, ...)
         layers    layers of the lowest-order combination that produces the peak (tuple of names)

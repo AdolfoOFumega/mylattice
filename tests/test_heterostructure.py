@@ -154,3 +154,16 @@ def test_system_file_validation(tmp_path):
         path.write_text(text)
         with pytest.raises(ValueError, match=message):
             Heterostructure.from_file(str(path))
+
+
+def test_moire_period_and_row_spacing():
+    from mylattice.heterostructure import Heterostructure, Layer, lattice_constant_of_peak, moire
+    import numpy as np
+    tbg = Heterostructure([Layer("top", "honeycomb", a=2.461, angle=1.1), Layer("bottom", "honeycomb", a=2.461)])
+    info = moire(tbg, "bottom", "top")
+    expected = 2.461 / (2 * np.sin(np.radians(1.1) / 2))          # 128 A: the moire of 1.1 deg twisted graphene
+    assert info["lattice_constant"] == pytest.approx(expected, rel=1e-6)
+    assert info["period"] == pytest.approx(expected * np.sqrt(3) / 2, rel=1e-6)    # where its FFT peak is
+    assert "moire period (lattice constant)" in tbg.summary()
+    assert lattice_constant_of_peak("honeycomb", 2.461 * np.sqrt(3) / 2) == pytest.approx(2.461)
+    assert lattice_constant_of_peak("stripe", 26.6) == pytest.approx(26.6)

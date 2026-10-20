@@ -63,7 +63,10 @@ default: Blues_r for real space, inverted grey for the FFT). **Save system** wri
 Set **β** (nonlinearity), **γ** (coupling of the cross terms), **z** (vacuum decay) and the amplitudes by hand.
 - **Static**: the angles of all layers; the simulated image and its FFT with every harmonic circled (first order per
   layer, higher orders by colour; hover a circle for its origin, click the legend to hide a group); the twist and
-  moiré period of every pair; the table of Fourier peaks; downloads (figure in the style of the paper as PNG/SVG,
+  moiré period of every pair; the table of Fourier peaks (row spacing d = 2π/|q| of each peak and, for the
+  first-order peaks, the lattice constant: a = 2d/√3 for hexagonal lattices, whose rows are √3/2 a apart; for
+  HOPG d = 2.13 Å, a = 2.46 Å). The moiré period is the distance between equivalent stackings; its FFT peak lies at
+  the row spacing, √3/2 of it for two hexagonal lattices; downloads (figure in the style of the paper as PNG/SVG,
   data, harmonics, a Python script).
 - **Dynamic (one angle)**: choose a layer and drag its angle (or press play): the image and the FFT follow in real
   time (a fast preview while dragging, full resolution when you release). *Keep this angle* stores it in the system.

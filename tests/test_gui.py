@@ -40,6 +40,17 @@ def app(fresh):
     return fresh
 
 
+def test_peak_tables_give_row_spacing_and_lattice_constant(app):
+    from mylattice.gui.pages.explore import LATTICE_CONSTANT, ROW_SPACING, pair_readout
+    s = app.state
+    r = app.explore.static_runner.run_now((s.system.copy(), s.size, s.pixels, False))
+    table = app.explore.table.object
+    first = table[(table["order"] == 1) & (table["origin"].str.startswith("NiBr2"))].iloc[0]
+    assert first[LATTICE_CONSTANT] == pytest.approx(first[ROW_SPACING] * 2 / np.sqrt(3), abs=2e-3)
+    assert first[LATTICE_CONSTANT] == pytest.approx(s.system.layer("NiBr2").a, abs=2e-3)
+    assert "moiré period" in pair_readout(r["system"]) and "row spacing" in pair_readout(r["system"])
+
+
 def test_a_new_session_starts_with_one_triangular_lattice(fresh):
     s = fresh.state.system
     assert [(l.name, l.lattice_type, l.a) for l in s.layers] == [("lattice", "triangular", 3.0)]

@@ -12,6 +12,12 @@ lattice constant `a`, orientation `angle`). Its reciprocal vectors are defined b
 **b**ᵢ·**a**ⱼ = 2π δᵢⱼ. Its first-order wavevectors **g**₁ are the first shell of the reciprocal lattice:
 six vectors for a triangular or honeycomb lattice, ±**b**₁ for a stripe.
 
+Each Fourier peak is a plane wave whose crests form rows: its period d = 2π/|q| is the row spacing. For the
+first-order peaks of a hexagonal (triangular or honeycomb) lattice the rows are √3/2 of the lattice constant apart
+(a = 2d/√3: HOPG has its first FFT peaks at 2.13 Å for a = 2.46 Å); for square lattices and stripes d = a. The
+same holds for the moiré of two hexagonal lattices: its period (the distance between equivalent stackings) is
+2/√3 times the row spacing of its FFT peak.
+
 Each lattice contributes a plane-wave field (Eq. 1)
 
     φ_ℓ(r) = (A_ℓ / 2) Σ_{g₁} Σ_{τ ∈ basis} exp[i g₁·(r − τ)]

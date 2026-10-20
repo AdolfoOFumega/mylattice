@@ -581,8 +581,10 @@ class ParameterSpace:
 
         twist.<l>        alpha_l - alpha_ref wrapped to [-g/2, g/2) degrees
         ratio.<l>        a_l / a_ref
-        moire.<i>-<j>    period 2 pi / |G_i - G_j| (Angstrom) of the shortest first-shell difference
-                         of two atomic (non-stripe) lattices, and its angle (degrees)
+        moire.<i>-<j>    row spacing 2 pi / |G_i - G_j| (Angstrom) of the shortest first-shell difference
+                         of two atomic (non-stripe) lattices (where its FFT peak is), and its angle (degrees)
+        moire_a.<i>-<j>  the moire period in the usual sense (distance between equivalent stackings):
+                         2 / sqrt(3) times the row spacing for two hexagonal lattices, equal to it for squares
         a_cal.<l>        lattice constants rescaled so that the calibration lattice has its nominal a
         c2_minus_2s2     combination robust to a weak quadratic display nonlinearity
         """
@@ -613,6 +615,11 @@ class ParameterSpace:
                 name = f"{system.lattices[i].name}-{system.lattices[j].name}"
                 out[f"moire.{name}"] = 2 * math.pi / norm.min(dim=1).values
                 out[f"moire_angle.{name}"] = torch.remainder(torch.rad2deg(torch.atan2(q[:, 1], q[:, 0])), 60.0)
+                types = {system.lattices[i].lattice_type, system.lattices[j].lattice_type}
+                if types <= {"triangular", "honeycomb"}:
+                    out[f"moire_a.{name}"] = out[f"moire.{name}"] * (2.0 / math.sqrt(3.0))
+                elif types == {"square"}:
+                    out[f"moire_a.{name}"] = out[f"moire.{name}"]
         if system.calibration:
             cal = system.names.index(system.calibration["lattice"])
             factor = float(system.calibration["a"]) / a[:, cal]

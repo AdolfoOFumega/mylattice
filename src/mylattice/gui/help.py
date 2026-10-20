@@ -72,7 +72,11 @@ TOOLTIPS = {
     "orders_shown": "Orders of the harmonics that are circled.",
     "min_amplitude": "Circle only harmonics stronger than this fraction of the strongest peak.",
     "harmonics_table": "Fourier peaks of the model, strongest first: order, self or cross term, origin (integer "
-                       "combination of the primary wavevectors), period and relative amplitude.",
+                       "combination of the primary wavevectors), row spacing, lattice constant (first order) and "
+                       "relative amplitude. A Fourier peak is a plane wave: its period d = 2 pi / |q| is the spacing "
+                       "of its rows of crests. For the first-order peaks of a hexagonal lattice the rows are "
+                       "sqrt(3)/2 of the lattice constant apart (a = 2 d / sqrt(3); HOPG: d = 2.13 A, a = 2.46 A); "
+                       "for square and rectangular lattices and stripes a = d.",
     "dyn_layer": "Layer whose angle is varied with the slider; all other parameters stay fixed.",
     "dyn_range": "Half-width of the angle range of the slider around the current angle (degrees).",
     "dyn_angle": "Angle of the chosen layer: drag to see the moire pattern change in real time (a fast preview while "
@@ -110,7 +114,9 @@ TOOLTIPS = {
                        "kept as the starting point. Then refine (no network needed).",
     "data_undo": "Go back to the system before 'Set my system from these peaks'.",
     "data_peaks": "Detect the peaks of the FFT of the scan alone (x: local maxima above the background) and list each "
-                  "with the nearest predicted harmonic of the system of step 1 and its offset.",
+                  "with the nearest predicted harmonic of the system of step 1 and its offset. Row spacing "
+                  "d = 2 pi / |k|; for a first-order peak the lattice constant (a = 2 d / sqrt(3) for hexagonal "
+                  "lattices).",
     # ------------------------------------------------------------------ inference: network
     "net_folders": "Folders searched for trained networks (one per line): Documents/mylattice/networks (put "
                    "networks there by hand, e.g. the unpacked networks of the paper), the folder of the networks "

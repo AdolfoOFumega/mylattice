@@ -49,6 +49,9 @@ def test_peak_tables_give_row_spacing_and_lattice_constant(app):
     assert first[LATTICE_CONSTANT] == pytest.approx(first[ROW_SPACING] * 2 / np.sqrt(3), abs=2e-3)
     assert first[LATTICE_CONSTANT] == pytest.approx(s.system.layer("NiBr2").a, abs=2e-3)
     assert "moiré period" in pair_readout(r["system"]) and "row spacing" in pair_readout(r["system"])
+    circles = app.explore.static_maps.fft.groups["g1 NiBr2"][0].data        # the hover of the FFT circles
+    a = float(circles["a"][0].split()[0])
+    assert a == pytest.approx(s.system.layer("NiBr2").a, abs=2e-3) and circles["period"][0] < a
 
 
 def test_a_new_session_starts_with_one_triangular_lattice(fresh):

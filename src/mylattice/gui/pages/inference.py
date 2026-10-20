@@ -670,7 +670,8 @@ class ResultsTab:
         names = [lat.name for lat in result.pspace.system.lattices]
         amp = np.asarray(pk["amplitude"], dtype=float)
         amp = amp / amp.max() if len(amp) and amp.max() > 0 else amp
-        groups = harmonic_groups(pk["q"], pk["order"], pk["mask"], amp, names, kmax, labels=pk["label"])
+        types = [lat.lattice_type for lat in result.pspace.system.lattices]
+        groups = harmonic_groups(pk["q"], pk["order"], pk["mask"], amp, names, kmax, labels=pk["label"], types=types)
         hidden = set(range(1, 8)) - set(_w(self.orders).value)
         for v in (self.exp_fft, self.model_fft):
             v.set_circles(groups)

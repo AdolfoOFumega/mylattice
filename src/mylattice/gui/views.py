@@ -9,7 +9,7 @@ from bokeh.plotting import figure
 from ..plotting import MEASURED_COLOR, fft_crop, fft_limits, group_colors, group_of, image_limits
 from .palettes import palette
 
-EMPTY_CIRCLES = {"x": [], "y": [], "label": [], "q": [], "period": [], "amp": [], "kind": []}
+EMPTY_CIRCLES = {"x": [], "y": [], "label": [], "q": [], "period": [], "a": [], "amp": [], "kind": []}
 
 
 def locked(method):
@@ -59,7 +59,8 @@ class MapView:
         self.fig.outline_line_width = 1.5
         self.groups = {}                  # label -> (source, renderer)
         self.hover = HoverTool(renderers=[], tooltips=[("", "@label"), ("kind", "@kind"), ("|q|", "@q{0.000} 1/Å"),
-                                                       ("period", "@period{0.00} Å"), ("amplitude", "@amp{0.0000}")])
+                                                       ("row spacing d", "@period{0.000} Å"), ("lattice constant a", "@a"),
+                                                       ("amplitude", "@amp{0.0000}")])
         self.fig.add_tools(self.hover)
         self.marks = ColumnDataSource({"x": [], "y": []})
         self.mark_renderer = self.fig.scatter("x", "y", source=self.marks, marker="x", size=7, color=MEASURED_COLOR,
@@ -181,11 +182,13 @@ def _order_of(label):
 
 
 def harmonic_groups(q, order, mask, amplitude, names, kmax, kinds=None, labels=None, min_amplitude=0.0,
-                    max_order=None):
+                    max_order=None, types=None):
     """
     Circle groups for MapView.set_circles from a list of harmonics given in a half plane: the peaks are drawn at
-    +-q, the first order coloured per layer ('g1 <layer>'), higher orders per order ('g2', 'g3', ...).
+    +-q, the first order coloured per layer ('g1 <layer>'), higher orders per order ('g2', 'g3', ...). types: the
+    lattice types of the layers (names), for the lattice constant behind each first-order peak (hover).
     """
+    from ..heterostructure import lattice_constant_of_peak
     q = np.asarray(q, dtype=float).reshape(-1, 2)
     order = np.asarray(order, dtype=int)
     mask = np.asarray(mask, dtype=int)
@@ -202,8 +205,12 @@ def harmonic_groups(q, order, mask, amplitude, names, kmax, kinds=None, labels=N
                                                     "first order"))
         text = labels[i] if labels is not None else f"{label}: " + " + ".join(layers)
         qa = float(np.hypot(*q[i]))
-        g = groups.setdefault(label, {"x": [], "y": [], "label": [], "q": [], "period": [], "amp": [], "kind": [],
-                                      "color": color, "order": o})
+        g = groups.setdefault(label, {"x": [], "y": [], "label": [], "q": [], "period": [], "a": [], "amp": [],
+                                      "kind": [], "color": color, "order": o})
+        d = 2 * np.pi / qa if qa > 0 else float("inf")
+        a_text = "–"
+        if o == 1 and len(layers) == 1 and types is not None:
+            a_text = f"{lattice_constant_of_peak(types[names.index(layers[0])], d):.3f} Å"
         for s in (1.0, -1.0):
             x, y = s * q[i, 0], s * q[i, 1]
             if abs(x) <= 0.98 * kmax and abs(y) <= 0.98 * kmax:
@@ -211,7 +218,8 @@ def harmonic_groups(q, order, mask, amplitude, names, kmax, kinds=None, labels=N
                 g["y"].append(float(y))
                 g["label"].append(text)
                 g["q"].append(qa)
-                g["period"].append(2 * np.pi / qa if qa > 0 else float("inf"))
+                g["period"].append(d)
+                g["a"].append(a_text)
                 g["amp"].append(float(amplitude[i]))
                 g["kind"].append(str(kind))
     colors = group_colors(list(groups), list(names))   # every group of the figure its own colour
@@ -224,4 +232,5 @@ def system_groups(system, peaks, kmax, min_amplitude=0.01, max_order=None):
     """Circle groups of the harmonics of a Heterostructure (peaks = Heterostructure.peaks())."""
     names = [layer.name for layer in system.layers]
     return harmonic_groups(peaks["q"], peaks["order"], peaks["lattice_mask"], peaks["amplitude"], names, kmax,
-                           kinds=list(peaks["kind"]), min_amplitude=min_amplitude, max_order=max_order)
+                           kinds=list(peaks["kind"]), min_amplitude=min_amplitude, max_order=max_order,
+                           types=[layer.lattice_type for layer in system.layers])

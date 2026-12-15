@@ -151,7 +151,7 @@ class InferenceResult:
     derived : twists, lattice-constant ratios, moire periods, calibrated lattice constants
     metrics : correlations of the reconstruction with the image (real space and log power spectra), peak metrics
     arrays : 'experiment', 'model', 'residual' (network grid, preprocessed), 'x' (Angstrom), 'log_power_experiment',
-        'log_power_model' (full k plane), 'kx', 'ky' (1/Angstrom)
+        'log_power_model', 'log_power_residual' (full k plane), 'kx', 'ky' (1/Angstrom)
     predicted_peaks : harmonics of the model {'q' (P, 2; half plane), 'amplitude', 'order', 'mask', 'label'}
     experimental_peaks : peaks of the measured power spectrum {'q', 'ratio'}
     report : the report of `mylattice-ml infer` (report.json)
@@ -180,9 +180,10 @@ class InferenceResult:
         fx = refiner.pre.fft
         log_exp, kx_full = full_plane(np.log(np.maximum(arrays["power_experiment"], 1e-30)), fx.kx)
         log_model, _ = full_plane(np.log(np.maximum(arrays["power_model"], 1e-30)), fx.kx)
+        log_residual, _ = full_plane(np.log(np.maximum(arrays["power_residual"], 1e-30)), fx.kx)
         self.arrays = {"experiment": arrays["experiment"], "model": arrays["model"], "residual": arrays["residual"],
                        "x": refiner.grid.coords().numpy(), "log_power_experiment": log_exp,
-                       "log_power_model": log_model, "kx": kx_full, "ky": np.asarray(fx.ky)}
+                       "log_power_model": log_model, "log_power_residual": log_residual, "kx": kx_full, "ky": np.asarray(fx.ky)}
         peaks = predicted_peaks(refiner, variables)
         names = [lat.name for lat in self.pspace.system.lattices]
         peaks["label"] = [_peak_label(int(o), int(m), names) for o, m in zip(peaks["order"], peaks["mask"])]

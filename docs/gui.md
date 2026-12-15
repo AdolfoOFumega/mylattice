@@ -105,9 +105,11 @@ Set **β** (nonlinearity), **γ** (coupling of the cross terms), **z** (vacuum d
 - **Train a network**: see below.
 - **Results**: *Run network* estimates every parameter within seconds; *Refine* (1–2 minutes) fits the model to the
   scan from that estimate, as in the paper, with calibrated 68 % intervals. The page shows the scan, the
-  reconstruction (or the residual) and both FFTs with the harmonics circled, and the table of parameters (lattice
+  reconstruction or the residual, the FFT of each with the harmonics circled, and the table of parameters (lattice
   constants, orientations, twists, amplitudes, β, γ, z, moiré periods). *Open the model in Explore* continues from
-  the result; *All results* downloads the files of `mylattice-ml infer`.
+  the result; *All results* downloads the files of `mylattice-ml infer`. The FFT of the residual has the grey scale of
+  the scan's FFT: the peaks that the model explains fade, and what remains is noise, scan lines, defects, misfit or
+  modulations that are not in the model.
 
   <p align="center"><img src="images/gui_results.png" width="720" alt="Results tab: scan, reconstruction and both FFTs with the inferred harmonics circled"></p>
 

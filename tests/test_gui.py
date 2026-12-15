@@ -312,7 +312,8 @@ def test_residual_uses_a_diverging_map_with_symmetric_limits(app):
     q = np.zeros((0, 2))
     arrays = {"experiment": exp, "model": exp * 0.9, "residual": exp * 0.1, "kx": np.linspace(-2, 2, 33),
               "ky": np.linspace(-2, 2, 33), "log_power_experiment": np.zeros((33, 33)),
-              "log_power_model": np.zeros((33, 33))}
+              "log_power_model": np.full((33, 33), -1.0), "log_power_residual": np.full((33, 33), -3.0)}
+    arrays["log_power_experiment"][16, 16] = 10.0
     result = SimpleNamespace(arrays=arrays, grid=SimpleNamespace(dx=0.5, n=32),
                              predicted_peaks={"q": q, "order": [], "mask": [], "amplitude": [], "label": []},
                              pspace=SimpleNamespace(system=SimpleNamespace(lattices=[])),
@@ -326,9 +327,13 @@ def test_residual_uses_a_diverging_map_with_symmetric_limits(app):
     assert view.mapper.palette == palette(RESIDUAL_CMAP)
     assert view.mapper.low == pytest.approx(-view.mapper.high)
     assert view.mapper.high == pytest.approx(0.3 * np.ptp(exp))
+    fft = res.model_fft                                                   # its FFT, on the grey scale of the scan's
+    assert "residual" in fft.fig.title.text and np.all(fft.source.data["image"][0] == -3.0)
+    assert (fft.mapper.low, fft.mapper.high) == (res.exp_fft.mapper.low, res.exp_fft.mapper.high)
     _w(res.kind).value = "reconstruction"
     res.redraw()
     assert view.mapper.palette == palette(app.state.cmap_stm)
+    assert "reconstruction" in fft.fig.title.text and np.all(fft.source.data["image"][0] == -1.0)
 
 
 def test_server_starts():

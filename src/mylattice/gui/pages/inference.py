@@ -585,6 +585,7 @@ class ResultsTab:
         self.peaks = tip(pn.widgets.Checkbox(name="measured peaks", value=False, width=140), "res_peaks")
         for name in ("kind", "circles", "orders", "peaks"):
             _w(getattr(self, name)).param.watch(lambda e: self.redraw(), "value")
+        self.view_note = pn.pane.Markdown("", width=820, styles={"color": "#555"})
         self.exp_real = MapView("scan (network region, levelled)", "real", state.cmap_stm, width=400, height=400)
         self.model_real = MapView("reconstruction", "real", state.cmap_stm, width=400, height=400)
         self.exp_fft = MapView("FFT of the scan", "fft", state.cmap_fft, width=400, height=400)
@@ -605,6 +606,7 @@ class ResultsTab:
             pn.Row(self.kind, self.circles, self.orders, self.peaks),
             pn.Row(pn.pane.Bokeh(self.exp_real.fig), pn.pane.Bokeh(self.model_real.fig)),
             pn.Row(pn.pane.Bokeh(self.exp_fft.fig), pn.pane.Bokeh(self.model_fft.fig)),
+            self.view_note,
             self.metrics,
             tip(pn.pane.Markdown("**Inferred parameters** (68 % intervals)"), "res_table"), self.table,
             pn.Row(self.explore, self.json, self.zip), sizing_mode="stretch_width")
@@ -720,15 +722,25 @@ class ResultsTab:
         self.exp_real.set_real(a["experiment"], dx)
         if residual:                                  # as in the paper: coolwarm, +-30 % of the range of the scan
             span = RESIDUAL_RANGE * float(np.ptp(a["experiment"]))
-            self.model_real.set_title(f"residual (scan − reconstruction), ±{100 * RESIDUAL_RANGE:.0f} % of the scan "
-                                      f"range")
+            self.model_real.set_title("residual")
+            self.view_note.object = (f"Residual = scan − reconstruction (colours ±{100 * RESIDUAL_RANGE:.0f} % of the range "
+                                     f"of the scan). Its FFT has the grey scale of the scan's FFT: peaks that the model "
+                                     f"explains fade; what remains is noise, scan lines, defects, misfit or modulations "
+                                     f"that are not in the model.")
             self.model_real.set_real(a["residual"], dx, limits=(-span, span))
         else:
             self.model_real.set_title("reconstruction")
+            self.view_note.object = ""
             self.model_real.set_real(a["model"], dx)
         kmax = float(min(np.abs(a["kx"]).max(), np.abs(a["ky"]).max()))
         self.exp_fft.set_fft(a["log_power_experiment"], a["kx"], a["ky"], kmax, self.state.fft_contrast)
-        self.model_fft.set_fft(a["log_power_model"], a["kx"], a["ky"], kmax, self.state.fft_contrast)
+        if residual:                                  # on the grey scale of the scan: explained peaks fade
+            self.model_fft.set_title("FFT of the residual")
+            self.model_fft.set_fft(a["log_power_residual"], a["kx"], a["ky"], kmax, self.state.fft_contrast,
+                                   reference=a["log_power_experiment"])
+        else:
+            self.model_fft.set_title("FFT of the reconstruction")
+            self.model_fft.set_fft(a["log_power_model"], a["kx"], a["ky"], kmax, self.state.fft_contrast)
         pk = result.predicted_peaks
         names = [lat.name for lat in result.pspace.system.lattices]
         amp = np.asarray(pk["amplitude"], dtype=float)

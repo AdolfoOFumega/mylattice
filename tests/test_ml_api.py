@@ -39,6 +39,7 @@ def test_network_result(tiny):
     assert result.stage == "network" and steps[-1] == 1.0 and steps == sorted(steps)
     assert result.arrays["experiment"].shape == result.arrays["model"].shape == (48, 48)
     assert result.arrays["log_power_experiment"].shape[1] == len(result.arrays["kx"])
+    assert result.arrays["log_power_residual"].shape == result.arrays["log_power_experiment"].shape
     keys = {r["key"] for r in result.estimates}
     assert {"a.HOPG", "a.NiBr2", "angle.NiBr2", "twist.HOPG", "A.HOPG", "z"} <= keys
     a = next(r for r in result.estimates if r["key"] == "a.NiBr2")

@@ -84,7 +84,9 @@ def model_arrays(refiner, variables):
     """
     Reconstruction of the (preprocessed) experimental image by the model, on the network grid:
     experiment, model (simulation scaled to the image by least squares), residual, and the power spectra of the
-    experiment and of the model with the experimental background (half plane kx >= 0, as refiner.pre.fft).
+    experiment, of the model with the experimental background, and of the residual (half plane kx >= 0, as
+    refiner.pre.fft). The residual is the difference of the images, so its spectrum is free of the waves that the
+    model reproduces with their phase: what remains is noise, defects, misfit and any modulation not in the model.
     """
     with torch.no_grad():
         sim = refiner.simulate(variables)
@@ -93,9 +95,11 @@ def model_arrays(refiner, variables):
         power_sim = refiner._power((sim / sim.std())[None])[0]
         scale = refiner.power_exp_raw[refiner.mask].mean() / power_sim[refiner.mask].mean()
         model_power = (scale * torch.exp(2 * variables.gain()) * power_sim + refiner.background).numpy()
+        power_residual = refiner._power((refiner.exp - (alpha * sim + beta))[None])[0].numpy()
     exp = refiner.exp.numpy()
     return {"experiment": exp, "model": model, "residual": exp - model,
-            "power_experiment": refiner.power_exp_raw.numpy(), "power_model": model_power}
+            "power_experiment": refiner.power_exp_raw.numpy(), "power_model": model_power,
+            "power_residual": power_residual}
 
 
 def comparison_figure(refiner, variables, path, title=""):
@@ -203,5 +207,6 @@ def save_arrays(refiner, variables, path):
                         x=refiner.grid.coords().numpy(), kx=fx.kx, ky=fx.ky,
                         log_power_experiment=np.log(refiner.power_exp_raw.numpy()),
                         log_power_model=np.log(model_power),
+                        log_power_residual=np.log(np.maximum(arrays["power_residual"], 1e-30)),
                         pred_q=pred["q"], pred_amplitude=pred["amplitude"], pred_order=pred["order"],
                         pred_mask=pred["mask"], exp_q=exp_peaks["q"], exp_ratio=exp_peaks["ratio"])

@@ -97,14 +97,16 @@ class MapView:
         self.set_image(data, (-nx * dx / 2, nx * dx / 2, -ny * dx / 2, ny * dx / 2), limits)
 
     @locked
-    def set_fft(self, log_power, kx, ky, kmax, contrast=(55.0, 99.95)):
-        """Log Fourier power shown in |kx|, |ky| <= kmax."""
+    def set_fft(self, log_power, kx, ky, kmax, contrast=(55.0, 99.95), reference=None):
+        """Log Fourier power shown in |kx|, |ky| <= kmax. reference: another map on the same k grid whose grey scale is
+        used (to compare the two); default: the grey scale of the map itself."""
         crop, kxs, kys = fft_crop(np.asarray(log_power), np.asarray(kx), np.asarray(ky), kmax)
         if crop.size == 0:
             return
         dk = (kxs[-1] - kxs[0]) / max(len(kxs) - 1, 1)
         self.set_image(crop, (kxs[0] - dk / 2, kxs[-1] + dk / 2, kys[0] - dk / 2, kys[-1] + dk / 2),
-                       fft_limits(crop, contrast))
+                       fft_limits(crop if reference is None else
+                                  fft_crop(np.asarray(reference), np.asarray(kx), np.asarray(ky), kmax)[0], contrast))
         self.fig.x_range.start, self.fig.x_range.end = -kmax, kmax
         self.fig.y_range.start, self.fig.y_range.end = -kmax, kmax
 

@@ -36,7 +36,6 @@ examples/paper/ml/
     tase2_hopg.yaml   runs/tase2_hopg/best.pt                 TaSe2 on HOPG
     fig1_bilayer.yaml runs/fig1_bilayer/best.pt               the system of Fig. 1 (tests of the ML section)
                       runs/<system>/refine_calibration.json   calibration of the refinement uncertainties
-    <system>_step2.yaml  runs/<system>_step2/best.pt          optional step-2 networks of the paper images
     manifest.json                                             SHA-256 checksums, training steps, validation metrics
 ```
 
@@ -51,8 +50,7 @@ What each network can be used for:
 - **A network of a system** works for any image of that system with the same pixel size and field of view (256 px,
   see `image` in its configuration), over the prior ranges of the configuration. For other fields of view,
   resample your image (`mylattice-ml infer` does it when the image is larger), or train a new network.
-- **A step-2 network** belongs to one image: the image of the paper, or its synthetic stand-in in
-  `data/measurements/`, which shares its geometry.
+- **A step-2 network** (optional, trained by you: `examples/paper/ml/run_two_step.sh`) belongs to one image.
 
 ## The protocol
 

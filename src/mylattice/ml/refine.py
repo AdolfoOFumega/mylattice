@@ -57,8 +57,10 @@ class FitVariables:
             "alpha": torch.tensor([lat.tie is None for lat in system.lattices]),
             "logA": torch.tensor([l != pspace.ref and not lat.amplitude.is_fixed
                                   for l, lat in enumerate(system.lattices)]),
-            "logs": torch.tensor([not exponential and not system.s[n].is_fixed for n in range(2, N + 1)]),
-            "logc": torch.tensor([not exponential and not system.c[n].is_fixed for n in range(2, N + 1)]),
+            "logs": torch.tensor([not exponential and not system.s[n].is_fixed for n in range(2, N + 1)],
+                                 dtype=torch.bool),
+            "logc": torch.tensor([not exponential and not system.c[n].is_fixed for n in range(2, N + 1)],
+                                 dtype=torch.bool),
             "logbeta": torch.tensor([exponential and not system.beta.is_fixed]),
             "loggamma": torch.tensor([exponential and not system.gamma.is_fixed]),
             "zeta": torch.tensor([not system.z.is_fixed]),

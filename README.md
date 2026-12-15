@@ -20,8 +20,7 @@ modulations in van der Waals heterostructures*.
 - **Physics:** the model of the paper, with the exact Fourier spectrum of every order and the vacuum
   (tip–sample) decay of every harmonic.
 - **Automatic inference:** a gradient fit on a normal computer, or the neural networks of the paper, which also
-  give calibrated uncertainties. Training them needs a GPU; once trained (the networks of the paper will be
-  published), they run on a CPU in seconds.
+  give calibrated uncertainties. Training them needs a GPU; once trained, they run on a CPU in seconds.
 
 <p align="center"><img src="docs/images/gui_explore.png" width="760" alt="the interactive platform: model parameters, simulated STM image and its FFT with the harmonics circled"></p>
 

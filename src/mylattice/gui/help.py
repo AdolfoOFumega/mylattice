@@ -105,8 +105,9 @@ TOOLTIPS = {
                    "bottom (lower) of the scan?",
     "data_colormap": "Rendered images: how to convert the colours back to heights ('luminance' for colormaps that "
                      "brighten monotonically, or the name of the colormap used).",
-    "data_center": "Centre (x, y) in nm of the region that the network analyses, measured from the image centre "
-                   "(default 0, 0). Use it to avoid defects or steps.",
+    "data_center": "Centre (x, y) in nm of the region that is analysed (the dashed square), measured from the image "
+                   "centre. Type it, or drag the square on the scan, to avoid defects or steps. The side of the square "
+                   "is the scan size of page 1, or the field of view of the network once you choose one.",
     "data_overlay": "Circle the Fourier peaks predicted by the system of step 1, with its current parameters, on the "
                     "FFT of your scan: a check of the starting geometry, nothing is fitted (the scan rotation of the "
                     "instrument is not applied).",

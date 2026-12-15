@@ -8,8 +8,8 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from test_ml_core import small_config  # noqa: E402
-from mylattice.io import STMImage  # noqa: E402
-from mylattice.ml.api import Cancelled, infer_network, load_network, refine  # noqa: E402
+from mylattice.io import STMImage, crop_region  # noqa: E402
+from mylattice.ml.api import Cancelled, infer_network, load_network, refine, refine_from_system  # noqa: E402
 from mylattice.ml.generator import SyntheticGenerator  # noqa: E402
 from mylattice.ml.train import run_dir, train  # noqa: E402
 
@@ -67,3 +67,25 @@ def test_refine_progress_cancel_and_files(tiny, tmp_path):
         assert (tmp_path / "out" / name).exists()
     report = json.loads((tmp_path / "out" / "report.json").read_text())
     assert {"fit", "derived", "metrics", "network", "laplace_std"} <= set(report)
+
+
+def test_crop_region():
+    y, x = np.mgrid[0:40, 0:60]
+    image = STMImage(x + 100.0 * y, 0.5)                                   # 30 x 20 A
+    part = crop_region(image, center=(5.0, -2.5), size=10.0)
+    assert part.shape == (20, 20)
+    assert part.data[0, 0] == (20 + 10) + 100.0 * (10 - 5)                # x to the right, y up
+    assert crop_region(image).shape == (40, 40)
+    with pytest.raises(ValueError, match="leaves the image"):
+        crop_region(image, center=(14.0, 0.0), size=10.0)
+    with pytest.raises(ValueError, match="does not fit"):
+        crop_region(image, size=25.0)
+
+
+def test_fit_without_a_network_uses_the_region():
+    from mylattice import Heterostructure, Layer
+    system = Heterostructure([Layer("L", "triangular", a=4.0, angle=10.0)], order=1, beta=1.0, gamma=1.0, z=1.0)
+    image = STMImage(np.pad(system.simulate(size=40.0, pixels=80).image, ((0, 0), (80, 0))), 0.5, {"path": "two"})
+    result = refine_from_system(image, system, center=(20.0, 0.0), size=40.0, iterations=8, pixels=64)
+    assert result.image.size == (40.0, 40.0) and result.report["center"] == [20.0, 0.0]
+    assert np.allclose(result.image.data, image.data[:, 80:])

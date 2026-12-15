@@ -17,7 +17,7 @@ from mylattice.examples import load_system  # noqa: E402
 from mylattice.gui.app import App  # noqa: E402
 from mylattice.gui.pages.inference import _w, system_of_network  # noqa: E402
 from mylattice.gui.workers import LatestOnly  # noqa: E402
-from mylattice.io import open_scan  # noqa: E402
+from mylattice.io import STMImage, open_scan  # noqa: E402
 
 from test_analysis import _write_sxm  # noqa: E402
 
@@ -227,6 +227,32 @@ def test_data_tab_with_a_synthetic_scan_and_a_file(app, tmp_path):
     _write_sxm(str(path), [("Z", (z, z[:, ::-1]))], 32, 32, 3.0e-8, "up")
     data.set_scan(open_scan(path.read_bytes(), filename="scan.sxm"))
     assert _w(data.channel).value == "Z forward" and app.state.image.size[1] == pytest.approx(300.0)
+
+
+def test_region_square_before_and_after_choosing_a_network(app):
+    from types import SimpleNamespace
+    data, state = app.inference.data, app.state                           # NiBr2 example: 12.75 nm on page 1
+    box = data.real.box
+    side = lambda: box.right - box.left                                   # noqa: E731
+    scan = STMImage(np.random.default_rng(0).normal(size=(512, 512)), 0.685, {"path": "scan"})        # 35.07 nm
+    data._levelled, data._fft = scan.data, (np.zeros((8, 8)), np.linspace(-1, 1, 8), np.linspace(-1, 1, 8))
+    state.image = scan
+    data.update_box()
+    assert box.visible and side() == pytest.approx(127.5) and "page 1" in data.region_text.object
+    _w(data.cx).value = -10.0                                             # typed
+    assert (box.left + box.right) / 2 == pytest.approx(-100.0)
+    box.left, box.bottom = 0.0, 20.0                                      # dragged (changes from the browser)
+    assert data.center() == pytest.approx((63.8, 83.8), abs=0.06)
+    assert data.fit_region()["size"] == pytest.approx(127.5)              # the fit without a network uses it
+    _w(data.cx).value = 30.0                                              # outside: back to the edge of the scan
+    assert box.right <= 0.5 * 512 * 0.685 + 1e-6 and _w(data.cx).value < 11.2
+    state.network = SimpleNamespace(name="net", field_of_view=100.0)
+    assert side() == pytest.approx(100.0) and "*net*" in data.region_text.object
+    state.network = SimpleNamespace(name="big", field_of_view=400.0)      # more than the scan has
+    assert "larger than this scan" in data.region_text.object and data.fit_region() == {}
+    state.network = None
+    state.set_system(state.system, size=400.0)                            # page 1 not smaller than the scan
+    assert not box.visible and "whole scan" in data.region_text.object and data.fit_region() == {}
 
 
 def test_system_from_the_detected_peaks_and_undo(app):

@@ -584,6 +584,27 @@ def load_image(path, scan_size=None, scale_bar_length=None, colormap="luminance"
                                  colormap=colormap, origin=origin, crop=crop)
 
 
+def crop_region(image, center=None, size=None):
+    """
+    Square region of an STMImage, cut at whole pixels (nothing is resampled).
+
+    center : (x, y) in Angstrom from the centre of the image (x to the right, y up); default: the centre
+    size : side in Angstrom; default: the shorter side of the image
+    A region that would leave the image raises a ValueError.
+    """
+    H, W = image.shape
+    n = min(H, W) if size is None else int(round(float(size) / image.dx))
+    if not 1 <= n <= min(H, W):
+        raise ValueError(f"a region of {float(size):.1f} A does not fit in the image ({image})")
+    cx, cy = (0.0, 0.0) if center is None else (float(center[0]), float(center[1]))
+    x0 = int(round(0.5 * (W - n) + cx / image.dx))
+    y0 = int(round(0.5 * (H - n) + cy / image.dx))
+    if x0 < -1 or y0 < -1 or x0 + n > W + 1 or y0 + n > H + 1:
+        raise ValueError(f"the region of {n * image.dx:.1f} A around ({cx:.1f}, {cy:.1f}) A leaves the image ({image})")
+    x0, y0 = min(max(x0, 0), W - n), min(max(y0, 0), H - n)          # rounding at the edges
+    return STMImage(image.data[y0:y0 + n, x0:x0 + n], image.dx, dict(image.meta))
+
+
 def to_grid(image, grid, center=None):
     """
     Resample part of an STMImage onto a Grid (antialiased cubic interpolation).

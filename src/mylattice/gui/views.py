@@ -3,7 +3,7 @@ import functools
 
 import numpy as np
 import panel as pn
-from bokeh.models import ColumnDataSource, HoverTool, LinearColorMapper
+from bokeh.models import BoxAnnotation, ColumnDataSource, HoverTool, LinearColorMapper
 from bokeh.plotting import figure
 
 from ..plotting import MEASURED_COLOR, fft_crop, fft_limits, group_colors, group_of, image_limits
@@ -65,9 +65,17 @@ class MapView:
         self.marks = ColumnDataSource({"x": [], "y": []})
         self.mark_renderer = self.fig.scatter("x", "y", source=self.marks, marker="x", size=7, color=MEASURED_COLOR,
                                               line_width=1.6)
-        self.box = ColumnDataSource({"x": [], "y": [], "w": [], "h": []})
-        self.fig.rect("x", "y", "w", "h", source=self.box, fill_alpha=0.0, line_color="#e8202a", line_width=2,
-                      line_dash="dashed")
+        self.box = BoxAnnotation(visible=False, fill_alpha=0.0, line_color="#e8202a", line_alpha=1.0,
+                                 line_width=2.5, line_dash="dashed")
+        self._box_movable = {"movable", "resizable", "left_limit"} <= BoxAnnotation.properties()     # recent Bokeh
+        self._box_size = (0.0, 0.0)
+        self._box_busy = False
+        self.on_box_moved = None          # called with the new centre (x, y) when the user drags the box
+        if self._box_movable:
+            self.box.movable, self.box.resizable = "both", "none"
+            self.box.on_change("left", self._box_dragged)
+            self.box.on_change("bottom", self._box_dragged)
+        self.fig.add_layout(self.box)
         self._circles_visible = True
         self._hidden_orders = set()
 
@@ -165,12 +173,31 @@ class MapView:
         self.fig.title.text = text
 
     @locked
-    def set_box(self, x=None, y=None, width=None, height=None):
-        """Dashed square (e.g. the field of view of a network); no arguments: remove it."""
-        if x is None:
-            self.box.data = {"x": [], "y": [], "w": [], "h": []}
-        else:
-            self.box.data = {"x": [float(x)], "y": [float(y)], "w": [float(width)], "h": [float(height or width)]}
+    def set_box(self, x=None, y=None, width=None, height=None, limits=None):
+        """
+        Dashed square (the region to analyse) centred on (x, y); no arguments: remove it. With limits
+        (x0, x1, y0, y1) the user can drag it inside them (on_box_moved gets the new centre).
+        """
+        self._box_busy = True
+        try:
+            if x is None:
+                self.box.visible = False
+                return
+            w, h = float(width), float(height or width)
+            self._box_size = (w, h)
+            if self._box_movable:
+                self.box.editable = limits is not None
+                x0, x1, y0, y1 = limits if limits is not None else (None,) * 4
+                self.box.update(left_limit=x0, right_limit=x1, bottom_limit=y0, top_limit=y1)
+            self.box.update(left=x - w / 2, right=x + w / 2, bottom=y - h / 2, top=y + h / 2, visible=True)
+        finally:
+            self._box_busy = False
+
+    def _box_dragged(self, attr, old, new):
+        if self._box_busy or self.on_box_moved is None or not self.box.visible:
+            return
+        w, h = self._box_size
+        self.on_box_moved(float(self.box.left) + w / 2, float(self.box.bottom) + h / 2)
 
     @locked
     def show_marks(self, visible=True):

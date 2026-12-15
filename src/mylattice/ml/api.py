@@ -24,7 +24,7 @@ from collections import OrderedDict
 import numpy as np
 import torch
 
-from ..io import STMImage, to_grid
+from ..io import STMImage, crop_region, to_grid
 from .infer import CALIBRATION_FILE, calibrated_intervals, predict_ensemble, screen_twins
 from .preprocess import full_plane
 from .reconstruct import (comparison_figure, experimental_peaks, export_script, image_metrics, model_arrays,
@@ -463,12 +463,13 @@ def refine(result, iterations=600, twins=True, prior=True, prior_weight=100.0, p
 
 
 def refine_from_system(image, system, dx=None, a_range=0.05, angle_range=3.0, fix_geometry=False, iterations=600,
-                       pixels=None, progress=None, cancel=None, log=None):
+                       pixels=None, progress=None, cancel=None, log=None, center=None, size=None):
     """
     Refine a Heterostructure (approximate lattice constants, angles, amplitudes) against an image without a network:
     for images that no trained network covers. The starting values must be close (a few percent, a few degrees).
     The 68 % intervals are Laplace lower bounds. The fit grid has `pixels` pixels (default: 256, or up to 512 when
-    the first-order peaks need them; see mylattice.fitting.fit_pixels).
+    the first-order peaks need them; see mylattice.fitting.fit_pixels). center, size: fit only the square region of
+    side `size` (Angstrom) around `center` ((x, y) Angstrom from the image centre); default: the whole image.
     """
     from ..fitting import ml_config, unresolved_layers
     from .config import MLConfig
@@ -476,6 +477,8 @@ def refine_from_system(image, system, dx=None, a_range=0.05, angle_range=3.0, fi
     from .infer import reference_init
     log = log or (lambda m: None)
     image = _as_image(image, dx)
+    if center is not None or size is not None:
+        image = crop_region(image, center, size)
     _say(progress, 0.0, "setting up the fit")
     raw = ml_config(system, None, image=image, a_range=a_range, angle_range=angle_range, fix_geometry=fix_geometry,
                     pixels=pixels, name=system.name or "fit")
@@ -509,7 +512,9 @@ def refine_from_system(image, system, dx=None, a_range=0.05, angle_range=3.0, fi
     missing = unresolved_layers(system, gen.grid.dx)
     if missing:
         report["grid"]["unresolved"] = [{"layer": n, "g1": q} for n, q in missing]
-    out = InferenceResult("fit", None, image, gen.grid, refiner, variables, init, None, report)
+    if center is not None:
+        report["center"] = [float(center[0]), float(center[1])]
+    out = InferenceResult("fit", None, image, gen.grid, refiner, variables, init, None, report, center)
     out._set_estimates(*_laplace_intervals(pspace, out.params, laplace), source="fit (Laplace, lower bound)")
     _say(progress, 1.0, "done")
     return out

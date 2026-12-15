@@ -82,6 +82,9 @@ class DataTab:
         self.meta = pn.pane.Markdown("_no scan loaded_", sizing_mode="stretch_width")
         self.error = pn.pane.Alert("", alert_type="danger", visible=False, sizing_mode="stretch_width")
         self.real = MapView("scan (levelled)", "real", state.cmap_stm, width=420, height=420)
+        self.real.on_box_moved = self._on_box_moved
+        self.region_text = pn.pane.Markdown("", width=560, styles={"color": "#555"})
+        self._moving = False
         self.fft = MapView("its Fourier power", "fft", state.cmap_fft, width=420, height=420)
         self.match = pn.pane.Markdown("", sizing_mode="stretch_width")
         self.assign = pn.pane.DataFrame(None, index=False, sizing_mode="stretch_width",
@@ -93,7 +96,7 @@ class DataTab:
         for name in ("cx", "cy"):
             _w(getattr(self, name)).param.watch(lambda e: self.update_box(), "value")
         state.param.watch(lambda e: self.update_overlays(), ["version", "display"])
-        state.param.watch(lambda e: self.update_box(), "network")
+        state.param.watch(lambda e: self.update_box(), ["network", "version"])
         self.view = pn.Column(
             info("data"),
             pn.Row(self.file, pn.Column(pn.Spacer(height=8), self.example)),
@@ -101,13 +104,12 @@ class DataTab:
             pn.Row(self.channel, self.size, self.origin, self.colormap),
             self.meta,
             pn.Row(pn.pane.Bokeh(self.real.fig), pn.pane.Bokeh(self.fft.fig)),
+            pn.Row(self.cx, self.cy, self.region_text),
             pn.pane.Markdown("○ circles: the harmonics **predicted by the system of step 1** with its current "
                              "parameters (nothing is fitted here) · × crosses: the peaks **detected** in the FFT of "
                              "the scan", styles={"color": "#555"}),
             pn.Row(self.overlay, self.show_peaks, self.snr),
             pn.Row(self.from_peaks, self.undo), self.start_report,
-            pn.Row(self.cx, self.cy, pn.pane.Markdown("the dashed square: region analysed by the chosen network",
-                                                      styles={"color": "#777"})),
             pn.pane.Markdown("**Detected peaks** (found in the FFT of the scan alone) and the nearest harmonic of the "
                              "system of step 1. This checks your starting system; it does not infer anything: the "
                              "network or the refinement (Results tab) determine the parameters."),
@@ -328,16 +330,75 @@ class DataTab:
         self.undo.visible = False
         self.start_report.object = "_the previous system is back_"
 
+    # .................................................................................... region to analyse
+    def region_size(self):
+        """Side (Angstrom) of the square region to analyse: the field of view of the chosen network, otherwise the
+        scan size of page 1; None: the whole scan (no network, and page 1 is not smaller than the scan)."""
+        if self.state.network is not None:
+            return float(self.state.network.field_of_view)
+        image = self.state.image
+        if image is None or self.state.size >= 0.995 * min(image.size):
+            return None
+        return float(self.state.size)
+
     def center(self):
-        return (float(_w(self.cx).value) * 10.0, float(_w(self.cy).value) * 10.0)
+        """Centre (x, y) of the region (Angstrom from the centre of the scan), kept inside the scan."""
+        x, y = float(_w(self.cx).value or 0.0), float(_w(self.cy).value or 0.0)
+        size, image = self.region_size(), self.state.image
+        if size is None or image is None:
+            return (0.0, 0.0)
+        h, w = image.size
+        # limits in nm, rounded towards the centre
+        lx, ly = (np.floor(max(0.5 * (side - size), 0.0) * 100.0) / 1000.0 for side in (w, h))
+        return (float(np.clip(x, -lx, lx)) * 10.0, float(np.clip(y, -ly, ly)) * 10.0)
+
+    def fit_region(self):
+        """Arguments of refine_from_system for the region of the square ({}: the whole scan, also when the chosen
+        network needs more than the scan has)."""
+        size = self.region_size()
+        if size is None or size > min(self.state.image.size) * (1 + 1e-6):
+            return {}
+        return {"center": self.center(), "size": size}
+
+    def _set_center(self, cx, cy):
+        self._moving = True
+        try:
+            _w(self.cx).value, _w(self.cy).value = round(cx / 10.0, 3), round(cy / 10.0, 3)
+        finally:
+            self._moving = False
+
+    def _on_box_moved(self, x, y):
+        """The square was dragged on the scan (the box itself is already there)."""
+        self._set_center(x, y)
 
     def update_box(self):
-        net = self.state.network
-        if net is None or self.state.image is None:
+        if self._moving:
+            return
+        image, net, size = self.state.image, self.state.network, self.region_size()
+        if image is None:
             self.real.set_box()
+            self.region_text.object = ""
+            return
+        h, w = image.size
+        if size is None:
+            self.real.set_box()
+            self.region_text.object = (f"**The whole scan is analysed**: the scan size of page 1 "
+                                       f"({self.state.size / 10:.2f} nm) is not smaller than this scan. Reduce it there "
+                                       f"to analyse only a region.")
+            return
+        if size > min(h, w) * (1 + 1e-6):
+            self.real.set_box(0.0, 0.0, size)
+            self.region_text.object = (f"⚠ the network *{net.name}* needs a region of {size / 10:.2f} nm, larger than "
+                                       f"this scan. Choose another network, or refine your system without one (it "
+                                       f"then uses the whole scan).")
             return
         cx, cy = self.center()
-        self.real.set_box(cx, cy, net.field_of_view)
+        self._set_center(cx, cy)
+        self.real.set_box(cx, cy, size, limits=(-w / 2, w / 2, -h / 2, h / 2))
+        what = (f"the field of view of the network *{net.name}*" if net is not None else
+                "the scan size of page 1 · System, until you choose a network")
+        self.region_text.object = (f"**Dashed square: the {size / 10:.2f} nm region that is analysed** ({what}). Drag it, "
+                                   f"or type its centre, to a clean area of the scan.")
 
 
 # ------------------------------------------------------------------------------------------------------------- network
@@ -597,10 +658,11 @@ class ResultsTab:
             self.page.show_results()
             return
         image, system = self.state.image, self.state.system.copy()
+        region = self.page.data.fit_region()
 
         def work(progress, cancel):
             from ...ml.api import refine_from_system
-            return refine_from_system(image, system, progress=progress, cancel=cancel)
+            return refine_from_system(image, system, progress=progress, cancel=cancel, **region)
         self.page.show_results()
         self.task.start(work, self.show, label="fit of the system")
 
@@ -633,8 +695,9 @@ class ResultsTab:
             lines.append("_Refine for the final values (the protocol of the paper)._")
         from ...fitting import unresolved_layers
         dx = float(result.grid.dx)
-        lines.append(f"analysis grid: {result.grid.n} px of {dx:.3f} Å (Fourier range up to "
-                     f"{0.95 * np.pi / dx:.2f} 1/Å)")
+        cx, cy = result.center or (0.0, 0.0)
+        lines.append(f"region: {result.grid.n * dx / 10:.2f} nm centred at ({cx / 10:.2f}, {cy / 10:.2f}) nm · analysis "
+                     f"grid: {result.grid.n} px of {dx:.3f} Å (Fourier range up to {0.95 * np.pi / dx:.2f} 1/Å)")
         missing = unresolved_layers(self.state.system, dx)
         if missing:
             names = ", ".join(f"{n} (|g1| = {q:.2f} 1/Å)" for n, q in missing)

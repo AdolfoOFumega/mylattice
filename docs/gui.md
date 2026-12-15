@@ -84,6 +84,11 @@ Set **β** (nonlinearity), **γ** (coupling of the cross terms), **z** (vacuum d
   step 1 (circles; check that the first-order circles sit near the strongest peaks) and the peaks *detected* in the
   scan (crosses), each with the nearest predicted harmonic. The examples are the systems fitted in the paper and their
   synthetic scans are simulated from them, so there circles and peaks coincide by construction.
+  When the scan is larger than the region to analyse, a dashed square shows that region: its side is the scan size of
+  page 1 (as set by an example or by you), or the field of view of the network once you choose one. Drag it, or type
+  its centre, to a clean area: *Run network*, *Refine* and *No network: refine my system* use that region (for the
+  whole scan without a network, set the scan size of page 1 to that of the scan). The FFT and the peaks of this tab are
+  those of the whole scan.
   **Set my system from these peaks** reads the lattice constant and angle of every layer whose first-order peaks (or
   those of its CDW) are in the scan, and orients the hidden layers from the moiré (*Undo* goes back); then refine it
   without a network (*No network: refine my system*) or run a network.

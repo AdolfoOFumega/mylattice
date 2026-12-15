@@ -223,7 +223,7 @@ coincide by construction.
 it can then analyse any scan of that kind within seconds. The table tells whether each network fits your scan and
 system. No network fits? Train one (Train tab) or refine your system directly.
 
-The networks of the paper are distributed separately from the code (Zenodo, with the paper): add the folder where
+The networks of the paper are distributed separately from the code ([Zenodo](https://doi.org/10.5281/zenodo.25234341)): add the folder where
 you unpacked them (the one with manifest.json). Networks with few training steps ("test only") come from a pilot
 training: they check the training chain and are not accurate.
 """,

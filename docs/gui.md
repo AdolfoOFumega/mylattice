@@ -95,7 +95,7 @@ Set **β** (nonlinearity), **γ** (coupling of the cross terms), **z** (vacuum d
 
   <p align="center"><img src="images/gui_data.png" width="720" alt="Data tab: levelled scan, FFT with the harmonics of the system and the detected peaks"></p>
 - **Network**: the trained networks found on this computer, with whether each fits your scan (field of view, pixel
-  size) and your system (lattice types). The networks of the paper are distributed separately from the code: unpack
+  size) and your system (lattice types). The networks of the paper are on [Zenodo](https://doi.org/10.5281/zenodo.25234341): unpack
   them into `Documents/mylattice/networks` (found automatically), or add the folder where they are once; it is
   remembered. Networks marked *test only*
   come from a pilot training and are not accurate. *Use its

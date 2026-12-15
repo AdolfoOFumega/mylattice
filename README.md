@@ -82,11 +82,13 @@ analysis.compare(analysis.load("scan.sxm", channel="Z"), system, out="comparison
 
 ## Trained networks
 
-The networks of the paper (NiBr₂/HOPG, SnTe/NbSe₂, TaSe₂/HOPG and the two-lattice system of Fig. 1) will be
-published with the paper. Unpack them into `Documents/mylattice/networks` (found automatically), or anywhere and
-add the folder in the GUI (3 · Inference → Network), or set the environment variable `MYLATTICE_NETWORKS` to it. New networks, for your system and field of view, can be trained
-from the GUI on a computer cluster ([docs/gui.md](docs/gui.md#training-on-a-cluster)) or with `mylattice-ml`
-([docs/ml_inference.md](docs/ml_inference.md)).
+The networks of the paper (NiBr₂/HOPG, SnTe/NbSe₂, TaSe₂/HOPG and the two-lattice system of Fig. 1) and its measured
+STM images are on Zenodo: [10.5281/zenodo.25234341](https://doi.org/10.5281/zenodo.25234341). Unpack
+`mylattice_paper_networks.zip` into `Documents/mylattice/networks` (found automatically), or anywhere and add the
+folder in the GUI (3 · Inference → Network), or set the environment variable `MYLATTICE_NETWORKS` to it.
+
+New networks, for your system and field of view, can be trained from the GUI on a computer cluster
+([docs/gui.md](docs/gui.md#training-on-a-cluster)) or with `mylattice-ml` ([docs/ml_inference.md](docs/ml_inference.md)).
 
 ## Documentation
 
@@ -121,9 +123,10 @@ python -m pytest -q tests              # tests needing PyTorch or Panel are skip
 
 ## Citation
 
-If you use mylattice, please cite the software (see [CITATION.cff](CITATION.cff), or "Cite this repository" on
-GitHub) and the paper *Machine-learning inference of high-order moiré modulations in van der Waals
-heterostructures* (its reference will be added here when it is available).
+If you use mylattice, please cite the paper *Machine-learning inference of high-order moiré modulations in van der
+Waals heterostructures* (its reference will be added here when it is available) and the version of the software that
+you used. Version 0.4.0: [10.5281/zenodo.25234175](https://doi.org/10.5281/zenodo.25234175); all versions:
+[10.5281/zenodo.25234174](https://doi.org/10.5281/zenodo.25234174).
 
 ## License
 

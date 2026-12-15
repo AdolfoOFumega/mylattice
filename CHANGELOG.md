@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Links to the Zenodo records of the code and of the measured images and trained networks of the paper.
+
 ## 0.4.0 (2026-12) — first public release: interactive platform, tutorial notebook
 
 - **Interactive platform** (`mylattice-gui`, Panel, in the web browser; `mylattice.gui`): definition of the system

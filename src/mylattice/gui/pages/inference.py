@@ -448,7 +448,7 @@ class NetworkTab:
         from ...ml.networks import documents_networks_folder
         self.paper_hint = pn.pane.Alert(
             "**The networks of the paper** (Fig. 1 bilayer, NiBr₂/HOPG, SnTe/NbSe₂, TaSe₂/HOPG) are not part of the "
-            "code: they are distributed separately (Zenodo, with the paper). Unpack them into "
+            "code: download them from [Zenodo](https://doi.org/10.5281/zenodo.25234341). Unpack them into "
             f"`{documents_networks_folder()}` (found automatically; press *Search again*), or add the folder "
             "where they are as a new line above: it is remembered.",
             alert_type="info", sizing_mode="stretch_width")

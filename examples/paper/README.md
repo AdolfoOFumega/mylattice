@@ -45,7 +45,8 @@ For images of your own system, follow the [tutorial](../../tutorials/README.md) 
 
 ## Neural networks
 
-The trained networks of the paper will be published with it. They run on a CPU, in about 20 s per image; see
+The trained networks of the paper are on Zenodo ([10.5281/zenodo.25234341](https://doi.org/10.5281/zenodo.25234341)).
+They run on a CPU, in about 20 s per image; see
 [docs/ml_inference.md](../../docs/ml_inference.md#trained-networks-of-the-paper).
 
 `ml/` holds the configurations of the networks of the paper:

@@ -1,59 +1,38 @@
 name: tests
+# Quick check on Linux when main is updated (and for pull requests). Windows, macOS and the notebook: all-systems.yml,
+# once a month or by hand. (Private repository: the free minutes are limited, and Windows and macOS count more.)
 on:
   push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
-  schedule:
-    - cron: "0 5 * * 1"          # weekly, with the newest versions of the dependencies
+
+concurrency:                         # a newer update replaces the run of the previous one
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   core:
-    # the library and the command line on the three operating systems (tests needing PyTorch or Panel skip)
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.10", "3.13"]
-    runs-on: ${{ matrix.os }}
+    # the library and the command line alone, with the oldest Python (tests needing PyTorch or Panel skip)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       MPLBACKEND: Agg
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.10"
           cache: pip
       - run: pip install ".[dev]"
       - run: python -m pytest -q tests
-      - name: paper examples
-        working-directory: examples/paper
-        run: |
-          python fig1_two_lattices.py
-          python nibr2_hopg.py
 
-  gui:
-    # the interactive platform (Panel) on the three operating systems, without a browser, and its server
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    env:
-      MPLBACKEND: Agg
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install ".[gui,dev]"
-      - run: python -m pytest -q tests/test_gui.py tests/test_library_layer.py tests/test_cluster.py
-      - name: the command starts
-        run: mylattice-gui --help
-
-  ml:
-    # the neural networks (CPU PyTorch): every test, including the inference API and the GUI with it
+  everything:
+    # every test, with the networks (CPU PyTorch) and the interactive platform
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       MPLBACKEND: Agg
     steps:
@@ -65,19 +44,3 @@ jobs:
       - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install ".[gui,ml,dev]"
       - run: python -m pytest -q tests
-
-  notebook:
-    # the tutorial notebook runs from top to bottom (quick mode; the network section is skipped without networks)
-    runs-on: ubuntu-latest
-    env:
-      MPLBACKEND: Agg
-      MYLATTICE_FAST: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
-      - run: pip install ".[all,dev]"
-      - run: python -m pytest -q --nbmake --nbmake-timeout=900 tutorials/mylattice_tutorial.ipynb

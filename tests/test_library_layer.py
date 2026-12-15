@@ -270,8 +270,8 @@ def test_circle_colours_are_distinct_and_never_grey_black_or_white():
 
 def test_superstructure_peaks_are_their_own_and_every_group_has_a_colour():
     from mylattice.examples import load_system
+    pytest.importorskip("panel")
     from mylattice.gui.state import first_order_kmax
-    pytest.importorskip("bokeh")
     from mylattice.gui.views import system_groups
     s, st = load_system("tase2_hopg")
     kmax = min(np.pi / (st["size"] / st["pixels"]), 1.3 * first_order_kmax(s))

@@ -121,7 +121,9 @@ python -m pytest -q tests              # tests needing PyTorch or Panel are skip
 
 ## Citation
 
-If you use mylattice, please cite the paper (see [CITATION.cff](CITATION.cff)).
+If you use mylattice, please cite the software (see [CITATION.cff](CITATION.cff), or "Cite this repository" on
+GitHub) and the paper *Machine-learning inference of high-order moiré modulations in van der Waals
+heterostructures* (its reference will be added here when it is available).
 
 ## License
 

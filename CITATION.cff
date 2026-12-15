@@ -1,21 +1,30 @@
-# Citation metadata (https://citation-file-format.github.io). TODO before release: complete the authors and add
-# the reference of the published paper (journal, year, DOI).
+# Citation metadata (https://citation-file-format.github.io), read by GitHub (the software).
+# Zenodo reads .zenodo.json instead (author list of the paper).
+# When the paper is published, add it here as preferred-citation (all authors, journal or arXiv, year, DOI).
 cff-version: 1.2.0
-message: "If you use mylattice, please cite the paper below."
-title: "mylattice: high-order moire modulations of van der Waals heterostructures"
+message: "If you use mylattice, please cite this software and the paper 'Machine-learning inference of high-order moiré modulations in van der Waals heterostructures' (its reference will be added here when it is available)."
+type: software
+title: "mylattice: simulation and machine-learning inference of high-order moiré modulations in van der Waals heterostructures"
+abstract: >-
+  mylattice is a Python package to identify moiré and high-order modulations in scanning tunneling microscopy (STM)
+  images of van der Waals heterostructures. It describes the image as nonlinear combinations of the plane waves of the
+  primary lattices (atomic lattices, charge density waves and stripe orders), computes the real-space image and its
+  exact Fourier spectrum up to any order, and assigns every Fourier peak to its order and origin. The parameters of the
+  model are inferred from measured images with neural networks and a gradient refinement. The package includes an
+  interactive platform that runs in the web browser, a command line, a tutorial notebook and the calculations of the
+  accompanying paper.
 version: 0.4.0
 license: MIT
 repository-code: "https://github.com/AdolfoOFumega/mylattice"
+keywords:
+  - moiré
+  - van der Waals heterostructures
+  - scanning tunneling microscopy
+  - Fourier analysis
+  - charge density waves
+  - machine learning
+  - simulation-based inference
 authors:
   - family-names: Fumega
     given-names: Adolfo O.
     affiliation: "Department of Applied Physics, Aalto University"
-preferred-citation:
-  type: article
-  title: "Machine-learning inference of high-order moire modulations in van der Waals heterostructures"
-  authors:
-    - family-names: Fumega
-      given-names: Adolfo O.
-    - family-names: Liljeroth
-      given-names: Peter
-  status: preprint

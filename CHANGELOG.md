@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 (2026-10) — interactive platform, tutorial notebook
+## 0.4.0 (2026-12) — first public release: interactive platform, tutorial notebook
 
 - **Interactive platform** (`mylattice-gui`, Panel, in the web browser; `mylattice.gui`): definition of the system
   (database materials, custom lattices, stripes, superstructures, examples), manual exploration (static view and
@@ -8,6 +8,13 @@
   refinement with progress and cancel, reconstruction and FFTs with the harmonics circled, parameters with 68 %
   intervals, training of new networks on a computer cluster (SSH + Slurm) or on this computer. Help on every
   control. See docs/gui.md.
+  - The region to analyse is drawn on the scan and can be dragged; layers can be rotated together; every group of
+    harmonics has its own colour; the results show the residual and its FFT.
+- **Start without a network:** `analysis.start_from_peaks` (a button in the Data page) sets the system from the
+  peaks detected in the scan, before the refinement. Comparison with the networks on 48 synthetic images in
+  `examples/dev/protocol_benchmark/`.
+- **Materials:** polytype of every dichalcogenide and dihalide (1H, 1T, 1T′, Td), more 1T compounds.
+- **Row spacing and lattice constant** are named separately in the peak tables and the moiré periods.
 - **Tutorial notebook** `tutorials/mylattice_tutorial.ipynb` (source: `mylattice_tutorial.py`, jupytext).
 - **Library:**
   - harmonic structures cached across systems (fast re-simulation); `simulate(prune_tol=, single_precision=)`;
@@ -22,7 +29,8 @@
   (`--scan-size` overrides it explicitly); library functions no longer switch the matplotlib backend; the grid of
   `mylattice fit` / `refine_from_system` is fine enough for the first-order peaks (256 px, or up to 512 px when
   needed; before, large atomic-resolution scans such as 40 nm of graphene/hBN lost their atomic peaks and the
-  Fourier stages of the fit were skipped), and the layers a grid cannot resolve are reported.
+  Fourier stages of the fit were skipped), and the layers a grid cannot resolve are reported; the fit of a
+  first-order model (N = 1) no longer fails when it computes the uncertainties.
 - **Packaging:** Python >= 3.10; extras `gui`, `notebook`, `all`; `environment.yml`; CI on Linux, Windows and
   macOS (core, GUI, ML, notebook). Development configurations moved to `examples/dev/`.
 

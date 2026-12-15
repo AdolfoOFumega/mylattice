@@ -122,7 +122,7 @@ train:
   log_every: 100
 storage: {root: '${MYLATTICE_ML_ROOT}', max_gb: 20, max_files: 2000}
 experiment:
-  path: /home/adolfo/calculos/High-order moire modulations/Figures_paper/Figure_NiBr2_HOPG/results_Ales/A241207.231314.png
+  path: $MYLATTICE_ML_ROOT/data/experiments/nibr2/A241207.231314.png
   colormap: luminance
   scale_bar: {length_A: 50.0}
   origin: upper

@@ -7,11 +7,12 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --gpus=1
 #SBATCH --partition=gpu-a100-80g,gpu-h100-80g,gpu-h200-141g-short
-#SBATCH --output=/scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml/slurm_logs/%x-%j.out
+#SBATCH --output=%x-%j.out
 set -eo pipefail
 CONFIG=${1:?usage: sbatch benchmark.sh CONFIG [seed]}
 SEED=${2:-}
-source /scratch/phys/t30428-staff/adolfo/codes/mylattice/slurm/env.sh
+source "${MYLATTICE_SITE:-$HOME/.config/mylattice/site.sh}"   # your folders: see slurm/README.md
+source "$MYLATTICE_CODE/slurm/env.sh"
 cd "$MYLATTICE_CODE"
 python -m mylattice.ml evaluate "$CONFIG" ${SEED:+--seed $SEED} --split test --n 20000 --device cuda
 python -m mylattice.ml generate "$CONFIG" --split bench_manual --n 512 --reference

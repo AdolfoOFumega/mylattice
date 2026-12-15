@@ -9,11 +9,12 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --gpus=1
 #SBATCH --partition=gpu-h100-80g,gpu-a100-80g,gpu-h200-141g-short
-#SBATCH --output=/scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml/slurm_logs/%x-%j.out
+#SBATCH --output=%x-%j.out
 set -eo pipefail
 CONFIG=${1:?usage: sbatch train.sh CONFIG [seed]}
 SEED=${2:-${SLURM_ARRAY_TASK_ID:-}}
-source /scratch/phys/t30428-staff/adolfo/codes/mylattice/slurm/env.sh
+source "${MYLATTICE_SITE:-$HOME/.config/mylattice/site.sh}"   # your folders: see slurm/README.md
+source "$MYLATTICE_CODE/slurm/env.sh"
 cd "$MYLATTICE_CODE"
 nvidia-smi --query-gpu=name,memory.total --format=csv
 python -m mylattice.ml train "$CONFIG" ${SEED:+--seed $SEED} --time-limit 680

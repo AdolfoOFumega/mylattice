@@ -7,10 +7,11 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --gres=gpu:a100:1
 #SBATCH --partition=gpu-debug
-#SBATCH --output=/scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml/slurm_logs/%x-%j.out
+#SBATCH --output=%x-%j.out
 set -eo pipefail
 CONFIG=${1:-tests/data/nibr2_hopg_stripe_o3.yaml}
-source /scratch/phys/t30428-staff/adolfo/codes/mylattice/slurm/env.sh
+source "${MYLATTICE_SITE:-$HOME/.config/mylattice/site.sh}"   # your folders: see slurm/README.md
+source "$MYLATTICE_CODE/slurm/env.sh"
 cd "$MYLATTICE_CODE"
 nvidia-smi --query-gpu=name,memory.total --format=csv
 python -m pytest -q -p no:cacheprovider tests

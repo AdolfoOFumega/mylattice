@@ -113,6 +113,6 @@ train:
   checkpoint_every: 2000
   log_every: 100
 storage: {root: '${MYLATTICE_ML_ROOT}', max_gb: 20, max_files: 2000}
-experiment: {path: /home/adolfo/calculos/High-order moire modulations/Figures_paper/Figure_3_tase2/ml_inference/experiment/TaSe2_HOPG_dIdV_100mV.png,
+experiment: {path: $MYLATTICE_ML_ROOT/data/experiments/TaSe2_HOPG_dIdV_100mV.png,
   colormap: luminance, scan_size: 104.4, origin: upper}
 output: runs/tase2_hopg_cdwref_o4_exp

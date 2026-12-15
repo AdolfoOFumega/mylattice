@@ -5,8 +5,7 @@ module load mamba/2025.1 triton/2025.1-gcc
 module load gcc/13.3.0   # torch JIT-compiles some GPU kernels (needs a C compiler)
 export CC=gcc
 source activate "$WRKDIR/conda_envs/mltb"
-export MYLATTICE_CODE=/scratch/phys/t30428-staff/adolfo/codes/mylattice
-export MYLATTICE_ML_ROOT=/scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml
+: "${MYLATTICE_CODE:?set it in your site.sh (slurm/README.md)}" "${MYLATTICE_ML_ROOT:?set it in your site.sh (slurm/README.md)}"
 export PYTHONPATH="$MYLATTICE_CODE/src${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONUNBUFFERED=1
 export MPLBACKEND=Agg

@@ -171,8 +171,8 @@ test of the paper on a CPU, using `mylattice fit` instead of the trained network
 
 The commands are the same inside batch jobs. `slurm/` contains the Slurm scripts used for the paper on the
 Triton cluster of Aalto University (`train.sh`, `benchmark_refine.sh`, `two_step.sh`,
-`env.sh`). Adapt the paths in `env.sh` (code
-folder, conda environment, `MYLATTICE_ML_ROOT` for runs and data) and the partitions to your cluster.
+`env.sh`). Set your folders in `site.sh`, and adapt the conda environment in `env.sh` and the partitions to your
+cluster ([slurm/README.md](../slurm/README.md)).
 
 ## Configuration reference (main keys)
 

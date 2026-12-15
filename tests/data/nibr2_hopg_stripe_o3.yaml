@@ -78,7 +78,7 @@ train:
   log_every: 100
 
 storage:
-  root: ${MYLATTICE_ML_ROOT}                # Triton: /scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml
+  root: ${MYLATTICE_ML_ROOT}                # folder for runs and data (environment variable)
   max_gb: 20
   max_files: 2000
 

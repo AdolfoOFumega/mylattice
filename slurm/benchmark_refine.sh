@@ -9,9 +9,10 @@
 #SBATCH --mem=8G
 #SBATCH --cpus-per-task=4
 #SBATCH --partition=batch-milan,batch-csl,batch-skl,batch-hsw
-#SBATCH --output=/scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml/slurm_logs/%x-%A_%a.out
+#SBATCH --output=%x-%A_%a.out
 TASKS=${1:?usage: sbatch --array=0-N benchmark_refine.sh TASKS}
-source /scratch/phys/t30428-staff/adolfo/codes/mylattice/slurm/env.sh
+source "${MYLATTICE_SITE:-$HOME/.config/mylattice/site.sh}"   # your folders: see slurm/README.md
+source "$MYLATTICE_CODE/slurm/env.sh"
 read -r CONFIG CHECKPOINT IMAGES START COUNT OUT < <(sed -n "$((SLURM_ARRAY_TASK_ID + 1))p" "$TASKS")
 [ -n "$OUT" ] || { echo "no task $SLURM_ARRAY_TASK_ID in $TASKS"; exit 1; }
 mkdir -p "$(dirname "$OUT")"

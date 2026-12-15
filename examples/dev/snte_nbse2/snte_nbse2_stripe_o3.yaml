@@ -126,7 +126,7 @@ train:
   checkpoint_every: 2000
   log_every: 100
 storage: {root: '${MYLATTICE_ML_ROOT}', max_gb: 20, max_files: 2000}
-experiment: {path: /home/adolfo/calculos/High-order moire modulations/Figures_paper/Figure_2_snte_nbse2/ml_inference/experiment/SnTe_NbSe2_topography.png,
+experiment: {path: $MYLATTICE_ML_ROOT/data/experiments/SnTe_NbSe2_topography.png,
   colormap: luminance, scan_size: 250.0, origin: upper}
 reference_fit:
   lattices:

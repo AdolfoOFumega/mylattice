@@ -11,12 +11,13 @@
 #SBATCH --cpus-per-task=4
 #SBATCH --gpus=1
 #SBATCH --partition=gpu-h100-80g,gpu-a100-80g,gpu-h200-141g-short
-#SBATCH --output=/scratch/phys/t30428-staff/adolfo/calculos/high_order_moire_ml/slurm_logs/%x-%j.out
+#SBATCH --output=%x-%j.out
 set -o pipefail
 CONFIG=${1:?usage: sbatch law_pilot.sh CONFIG IMAGE [TRUTH]}
 IMAGE=${2:?usage: sbatch law_pilot.sh CONFIG IMAGE [TRUTH]}
 TRUTH=${3:-}
-source /scratch/phys/t30428-staff/adolfo/codes/mylattice/slurm/env.sh
+source "${MYLATTICE_SITE:-$HOME/.config/mylattice/site.sh}"   # your folders: see slurm/README.md
+source "$MYLATTICE_CODE/slurm/env.sh"
 cd "$MYLATTICE_CODE"
 ML="python -m mylattice.ml"
 PILOT="$MYLATTICE_ML_ROOT/configs/pilot_$(basename "$CONFIG")"
